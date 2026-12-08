@@ -31,6 +31,11 @@ function setup() {
       setPermissionMode: async (m) => { fake.calls.push(['setPermissionMode', m]); },
       applyFlagSettings: async (s) => { fake.calls.push(['applyFlagSettings', s]); },
       supportedModels: async () => [{ value: 'haiku' }],
+      supportedCommands: async () => [{ name: 'compact' }],
+      mcpServerStatus: async () => { if (!fake.mcp) throw new Error('boom'); return fake.mcp; },
+      getContextUsage: async () => ({ totalTokens: 1 }),
+      supportedAgents: async () => [],
+      rewindFiles: async (id) => { fake.calls.push(['rewindFiles', id]); return { canRewind: true, filesChanged: ['/w/a'] }; },
       close: () => { fake.calls.push(['close']); fake.finish(); },
     };
   };
@@ -137,7 +142,7 @@ test('ready, start options, sdk passthrough, user turn', async () => {
   assert.equal(typeof canUseTool, 'function');
   assert.deepEqual(opts, {
     cwd: '/w', pathToClaudeCodeExecutable: '/bin/claude', permissionMode: 'default', allowDangerouslySkipPermissions: true, model: 'haiku',
-    resume: 's1', includePartialMessages: true, forwardSubagentText: true,
+    resume: 's1', includePartialMessages: true, enableFileCheckpointing: true, forwardSubagentText: true,
   });
   const msg = { type: 'system', subtype: 'init', session_id: 's1', uuid: 'u', extra: { a: 1 } };
   t.fake.emit(msg);
@@ -145,7 +150,9 @@ test('ready, start options, sdk passthrough, user turn', async () => {
   assert.deepEqual(t.last('sdk'), { type: 'sdk', message: msg });
   t.send({ type: 'user', text: 'hi' });
   const it = t.fake.prompt[Symbol.asyncIterator]();
-  assert.deepEqual((await it.next()).value, { type: 'user', message: { role: 'user', content: 'hi' }, parent_tool_use_id: null });
+  const { uuid, ...sent } = (await it.next()).value;
+  assert.match(uuid, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(sent, { type: 'user', message: { role: 'user', content: 'hi' }, parent_tool_use_id: null });
 });
 
 test('control messages reach the SDK; list_models answers models', async () => {
@@ -323,4 +330,47 @@ test('stdio: real main.mjs handles chunked and split lines', async () => {
   const lines = stdout.trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(lines.map((m) => [m.type, m.fatal]), [['ready', undefined], ['error', false], ['error', false], ['closed', undefined]]);
   assert.equal(lines[0].sdkVersion, '0.3.322');
+});
+
+test('info: SDK answers by requestId, a failure gives data null with an error, unknown what is refused', async () => {
+  const t = setup();
+  t.start();
+  assert.equal(t.fake.options.enableFileCheckpointing, true);
+  for (const what of ['commands', 'context', 'agents', 'mcp']) await t.send({ type: 'info', requestId: what, what });
+  const infos = t.out.filter((m) => m.type === 'info');
+  assert.deepEqual(infos.map((m) => m.data), [[{ name: 'compact' }], { totalTokens: 1 }, [], null]);
+  assert.match(infos[3].error, /mcp failed: boom/);
+  await t.send({ type: 'info', requestId: 'x', what: 'close' });
+  assert.match(t.last('error').message, /invalid info/);
+});
+
+test('turns carry a uuid, are listed truncated, and only they can be rewound to', async () => {
+  const t = setup();
+  t.start();
+  t.send({ type: 'user', text: 'é'.repeat(200) });
+  const { value } = await t.fake.prompt[Symbol.asyncIterator]().next();
+  await t.send({ type: 'info', requestId: 'i1', what: 'turns' });
+  assert.deepEqual(t.last('info').data, [{ turnId: value.uuid, text: 'é'.repeat(120) }]);
+  await t.send({ type: 'rewind', requestId: 'i2', turnId: 'nope' });
+  assert.equal(t.last('info').data.canRewind, false);
+  assert.equal(t.fake.calls.some((c) => c[0] === 'rewindFiles'), false);
+  await t.send({ type: 'rewind', requestId: 'i3', turnId: value.uuid });
+  assert.deepEqual(t.last('info'), { type: 'info', requestId: 'i3', what: 'rewind', data: { canRewind: true, filesChanged: ['/w/a'] } });
+});
+
+test('mcp info is an allowlist: no config, env, headers or unknown field leaves the bridge', async () => {
+  const t = setup();
+  t.start();
+  const config = { type: 'http', url: 'https://x/?k=SECRET', env: { TOKEN: 'SECRET' }, headers: { Authorization: 'SECRET' } };
+  t.fake.mcp = [{
+    name: 'a', status: 'failed', scope: 'user', config, source: 'SECRET', error: 'e'.repeat(300),
+    serverInfo: { name: 's', version: '1', extra: 'SECRET' },
+    tools: [{ name: 'read', description: 'SECRET', annotations: {} }],
+  }, { name: 'b', status: 'pending', config }];
+  await t.send({ type: 'info', requestId: 'm', what: 'mcp' });
+  assert.doesNotMatch(JSON.stringify(t.out), /SECRET/);
+  assert.deepEqual(JSON.parse(JSON.stringify(t.last('info').data)), [
+    { name: 'a', status: 'failed', scope: 'user', serverInfo: { name: 's', version: '1' }, error: 'e'.repeat(200), tools: ['read'] },
+    { name: 'b', status: 'pending' },
+  ]);
 });

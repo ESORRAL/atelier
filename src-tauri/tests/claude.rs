@@ -412,6 +412,40 @@ async fn permission_answered_once_and_models_timeout_withdrawn() {
 }
 
 #[tokio::test]
+async fn info_and_rewind_return_the_bridge_data() {
+    let (c, cwd) = claude("info");
+    // Answers `info` and `rewind` only; `mcp` fails.
+    let script = cwd.join("info-bridge.mjs");
+    std::fs::write(
+        &script,
+        r#"import { createInterface } from 'node:readline';
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const m = JSON.parse(line);
+  if (m.type === 'close') process.exit(0);
+  if (m.type !== 'info' && m.type !== 'rewind') return;
+  const reply = { type: 'info', requestId: m.requestId, what: m.what ?? 'rewind' };
+  if (m.what === 'mcp') Object.assign(reply, { data: null, error: 'boom' });
+  else reply.data = m.type === 'rewind' ? { canRewind: true, turn: m.turnId } : [m.what];
+  process.stdout.write(JSON.stringify(reply) + '\n');
+});
+"#,
+    )
+    .unwrap();
+    let (sink, _rx) = sink();
+    let key = c
+        .start_with_bridge(args(&cwd), &script, sink)
+        .await
+        .unwrap();
+
+    assert_eq!(c.info(&key, "turns".into()).await.unwrap()[0], "turns");
+    let err = c.info(&key, "mcp".into()).await.unwrap_err();
+    assert!(err.contains("boom"), "{err}");
+    assert!(c.info(&key, "env".into()).await.is_err());
+    assert_eq!(c.rewind(&key, "t1".into()).await.unwrap()["turn"], "t1");
+    c.close(&key).await.unwrap();
+}
+
+#[tokio::test]
 async fn unknown_key_and_missing_claude() {
     let (c, cwd) = claude("errors");
     assert_eq!(

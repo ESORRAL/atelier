@@ -146,7 +146,7 @@ impl Core {
         out
     }
 
-    /// One line from the bridge, already parsed. `models` is answered by the caller, not here.
+    /// One line from the bridge, already parsed. `models` and `info` are answered by the caller, not here.
     pub fn bridge(&mut self, mut msg: Value, now: u64) -> Vec<SessionEvent> {
         let mut out = Vec::new();
         let kind = msg["type"].as_str().unwrap_or_default().to_string();

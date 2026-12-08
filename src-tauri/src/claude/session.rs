@@ -21,6 +21,7 @@ pub type Sink = Arc<dyn Fn(SessionEvent) + Send + Sync>;
 
 const CLOSE_GRACE: Duration = Duration::from_secs(2);
 const MODELS_TIMEOUT: Duration = Duration::from_secs(15);
+const INFO_TIMEOUT: Duration = Duration::from_secs(20);
 /// Longest bridge line accepted; a longer one is skipped with a non-fatal `error`.
 const MAX_LINE: usize = 16 * 1024 * 1024;
 
@@ -82,8 +83,8 @@ struct Session {
     core: Mutex<Core>,
     sink: Sink,
     stdin: tokio::sync::Mutex<Option<ChildStdin>>,
-    /// Waiting `session_models` calls, by `requestId`.
-    models: Mutex<HashMap<String, oneshot::Sender<Value>>>,
+    /// Waiting `models` and `info` replies, by `requestId`.
+    replies: Mutex<HashMap<String, oneshot::Sender<Value>>>,
     /// Held while writing a turn and applying its state, and while handling each bridge line,
     /// so a reply is never processed before the turn that caused it.
     turn: tokio::sync::Mutex<()>,
@@ -393,7 +394,7 @@ impl Claude {
             core: Mutex::new(core),
             sink,
             stdin: tokio::sync::Mutex::new(proc.stdin.take()),
-            models: Mutex::new(HashMap::new()),
+            replies: Mutex::new(HashMap::new()),
             turn: tokio::sync::Mutex::new(()),
             kill: Mutex::new(Some(kill_tx)),
             task: Mutex::new(None),
@@ -467,8 +468,8 @@ impl Claude {
             // After any turn in flight (its writes now fail fast), so `exited` is the last state.
             let _turn = s.turn.lock().await;
             s.stdin.lock().await.take();
-            if let Ok(mut m) = s.models.lock() {
-                m.clear(); // pending `session_models` calls fail instead of hanging
+            if let Ok(mut m) = s.replies.lock() {
+                m.clear(); // pending requests fail instead of hanging
             }
             // Nothing can use a dead bridge: free the session before announcing the end.
             forget(&sessions, &s.key, &s);
@@ -579,30 +580,61 @@ impl Claude {
             .await
     }
 
-    pub async fn models(&self, key: &str) -> Result<Value, String> {
+    /// Writes `msg` with a fresh `requestId` and waits for the bridge's reply line.
+    async fn request(&self, key: &str, mut msg: Value, timeout: Duration) -> Result<Value, String> {
         let s = self.get(key)?;
         let id = format!("m-{}", self.counter.fetch_add(1, Ordering::Relaxed));
         let (tx, rx) = oneshot::channel();
-        s.models
+        s.replies
             .lock()
             .map_err(|_| "Session indisponible")?
             .insert(id.clone(), tx);
-        let answer = match s
-            .write(json!({"type": "list_models", "requestId": id}))
-            .await
-        {
-            Ok(()) => tokio::time::timeout(self.models_timeout, rx).await.ok(),
+        msg["requestId"] = id.clone().into();
+        let answer = match s.write(msg).await {
+            Ok(()) => tokio::time::timeout(timeout, rx).await.ok(),
             Err(_) => None,
         };
         match answer {
-            Some(Ok(models)) => Ok(models),
+            Some(Ok(reply)) => Ok(reply),
             _ => {
-                if let Ok(mut m) = s.models.lock() {
+                if let Ok(mut m) = s.replies.lock() {
                     m.remove(&id); // a late reply is then ignored
                 }
-                Err("Liste des modèles indisponible".into())
+                Err("Le pont Claude n'a pas répondu".into())
             }
         }
+    }
+
+    pub async fn models(&self, key: &str) -> Result<Value, String> {
+        self.get(key)?;
+        let msg = json!({"type": "list_models"});
+        match self.request(key, msg, self.models_timeout).await {
+            Ok(mut reply) => Ok(reply["models"].take()),
+            Err(_) => Err("Liste des modèles indisponible".into()),
+        }
+    }
+
+    /// `session_info` (ipc.md §17): the `data` of the bridge's `info` reply.
+    pub async fn info(&self, key: &str, what: String) -> Result<Value, String> {
+        if !matches!(
+            what.as_str(),
+            "commands" | "mcp" | "context" | "agents" | "turns"
+        ) {
+            return Err(format!("Information inconnue : {what}"));
+        }
+        let msg = json!({"type": "info", "what": what});
+        let mut reply = self.request(key, msg, INFO_TIMEOUT).await?;
+        match reply["error"].as_str() {
+            Some(e) => Err(format!("Information indisponible : {e}")),
+            None => Ok(reply["data"].take()),
+        }
+    }
+
+    /// `session_rewind`: restores the files as of `turn_id`, not the conversation.
+    pub async fn rewind(&self, key: &str, turn_id: String) -> Result<Value, String> {
+        let msg = json!({"type": "rewind", "turnId": turn_id});
+        let mut reply = self.request(key, msg, INFO_TIMEOUT).await?;
+        Ok(reply["data"].take())
     }
 
     pub async fn permission_respond(
@@ -686,11 +718,11 @@ fn handle_line(s: &Session, store: &Mutex<Store>, line: &str) {
         Ok(v) => v,
         Err(_) => return eprintln!("[claude] non-JSON bridge line ignored"),
     };
-    if msg["type"] == "models" {
+    if msg["type"] == "models" || msg["type"] == "info" {
         let id = msg["requestId"].as_str().unwrap_or_default();
-        let waiter = s.models.lock().ok().and_then(|mut m| m.remove(id));
+        let waiter = s.replies.lock().ok().and_then(|mut m| m.remove(id));
         if let Some(tx) = waiter {
-            let _ = tx.send(msg["models"].clone());
+            let _ = tx.send(msg);
         }
         return;
     }
