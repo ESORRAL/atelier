@@ -164,14 +164,21 @@
 }
 .composer__plus:hover:not(:disabled) { color: var(--color-text-primary); background: var(--color-bg-hover); }
 .composer__plus:disabled { opacity: 0.4; cursor: default; }
-.composer__images { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; margin: 0; padding: var(--space-3) var(--space-4) 0; }
-.composer__image {
-  display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
-  font-size: var(--text-sm); color: var(--color-text-secondary); background: var(--color-bg-raised); border-radius: var(--radius-full);
+/* Pictures waiting for the next message: square thumbnails, a cross in the corner. */
+.composer[data-drag] { border-color: var(--color-accent); }
+.composer__images { display: flex; flex-wrap: wrap; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
+.composer__image { position: relative; width: var(--thumb-size); height: var(--thumb-size); }
+.composer__image img {
+  display: block; width: 100%; height: 100%; object-fit: cover;
+  border: var(--border-w) solid var(--color-border-strong); border-radius: var(--radius-xs);
 }
-.composer__image-size { color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
-.composer__image button { display: inline-grid; place-items: center; padding: var(--space-1); color: inherit; background: none; border: 0; border-radius: var(--radius-full); cursor: pointer; }
-.composer__image button:hover { color: var(--color-text-primary); background: var(--color-bg-hover); }
+.composer__image button {
+  position: absolute; top: calc(-1 * var(--space-2)); right: calc(-1 * var(--space-2));
+  display: grid; place-items: center; padding: var(--space-1);
+  color: var(--color-text-primary); background: var(--color-bg-overlay);
+  border: var(--border-w) solid var(--color-border-strong); border-radius: var(--radius-full); cursor: pointer;
+}
+.composer__image button:hover { background: var(--color-bg-hover); }
 .composer__image button:focus-visible { outline: var(--focus-ring-w) solid var(--color-focus-ring); outline-offset: var(--focus-ring-offset); }
 .composer__note { margin: 0; padding: var(--space-2) var(--space-5) 0; font-size: var(--text-sm); color: var(--color-danger); }
 .composer__send {
@@ -247,6 +254,19 @@
 .tmenu__item:hover,
 .tmenu__item:focus-visible { background: var(--color-bg-hover); }
 .tmenu__item[aria-checked="true"] { font-weight: var(--weight-bold); }
+/* « + » folder menu: opens from the left edge of the composer; its note says what a new folder does. */
+.composer__row .tmenu__list { right: auto; left: 0; max-width: var(--welcome-w); }
+.tmenu__note { margin: 0; padding: var(--space-2) var(--space-4) var(--space-3); max-width: calc(var(--welcome-w) - var(--space-7)); white-space: normal; font-size: var(--text-xs); line-height: var(--lh-xs); color: var(--color-text-secondary); border-bottom: var(--border-w) solid var(--color-border-subtle); margin-bottom: var(--space-2); }
+/* Model + effort menu: a check marks the choice, a caret the side menu of levels (opens to the right). */
+.tmenu--model .tmenu__list { right: auto; left: 0; }
+.tmenu__row { position: relative; display: grid; }
+.tmenu__item--row { display: flex; align-items: center; gap: var(--space-3); }
+.tmenu__label { flex: 1; }
+.tmenu__check { visibility: hidden; }
+.tmenu__item--row[data-current] .tmenu__check { visibility: visible; color: var(--color-accent); }
+.tmenu__item--row[data-current] { font-weight: var(--weight-bold); }
+.tmenu__item--row[data-open] { background: var(--color-bg-hover); }
+.tmenu__list.tmenu__side { left: 100%; right: auto; bottom: calc(-1 * var(--space-2)); margin-left: var(--space-2); }
 
 .chat__error { margin: 0 auto var(--space-4); max-width: var(--measure-chat); padding: var(--space-3) var(--space-5); background: var(--color-danger-bg); color: var(--color-danger); border-radius: var(--radius-full); }
 
@@ -256,19 +276,22 @@
 
 /* ---------- Open sessions (tab bar above the conversation) ---------- */
 .chat__session { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* Sharp tabs on the 4 px grid: 1 px edges, small radius, no glow. The active tab is a box open at the bottom that
+   covers the bar's rule, so it reads as the front sheet. Title first, the state as one icon (shape + sr-only label). */
 .chat-tabs {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  align-items: flex-end;
+  gap: var(--space-3);
   padding: var(--space-3) var(--space-6) 0;
   border-bottom: var(--border-w) solid var(--color-border-subtle);
 }
 .chat-tabs__list {
   display: flex;
-  gap: var(--space-2);
+  align-items: flex-end;
+  gap: var(--space-1);
   min-width: 0;
-  margin: 0;
-  padding: var(--space-1) var(--space-1) 0; /* room for the focus ring */
+  margin: 0 0 calc(-1 * var(--border-w)); /* the active tab sits on the rule */
+  padding: var(--space-2) 0 0;
   list-style: none;
   overflow-x: auto;
 }
@@ -276,36 +299,44 @@
   flex: none;
   display: flex;
   align-items: center;
+  gap: var(--space-1);
+  height: var(--chat-tab-h);
+  padding-right: var(--space-2);
   border: var(--border-w) solid transparent;
   border-bottom: 0;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
 }
 .chat-tabs__item:hover { background: var(--color-bg-hover); }
-.chat-tabs__item[data-active] { background: var(--color-bg-selected); border-color: var(--color-border-strong); }
+.chat-tabs__item[data-active] { background: var(--color-bg-raised); border-color: var(--color-border-strong); }
 .chat-tabs__select,
 .chat-tabs__close,
 .chat-tabs__new {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-3);
   font: inherit;
   font-size: var(--text-sm);
   line-height: var(--lh-sm);
   color: var(--color-text-secondary);
   background: transparent;
-  border: 0;
-  border-radius: var(--radius-full);
+  border: var(--border-w) solid transparent;
+  border-radius: var(--radius-xs);
   cursor: pointer;
 }
-.chat-tabs__select { padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); }
+.chat-tabs__select { align-self: stretch; gap: var(--space-3); padding: 0 var(--space-2) 0 var(--space-4); border: 0; }
 .chat-tabs__close,
-.chat-tabs__new { padding: var(--space-2); }
+.chat-tabs__new { justify-content: center; width: var(--space-6); height: var(--space-6); padding: 0; }
+.chat-tabs__new { margin-bottom: var(--space-1); }
+/* Inset ring: the scrolling list would clip one drawn outside. */
+.chat-tabs__select:focus-visible,
+.chat-tabs__close:focus-visible { outline-offset: calc(-1 * var(--focus-ring-w)); }
 .chat-tabs__item[data-active] .chat-tabs__select,
 .chat-tabs__select:hover,
 .chat-tabs__close:hover,
 .chat-tabs__new:hover,
 .chat-tabs__new[aria-current] { color: var(--color-text-primary); }
-.chat-tabs__new[aria-current] { background: var(--color-bg-selected); }
+.chat-tabs__close:hover,
+.chat-tabs__new:hover { background: var(--color-bg-hover); }
+.chat-tabs__new[aria-current] { background: var(--color-bg-raised); border-color: var(--color-border-strong); }
 .chat-tabs__title {
   max-width: calc(var(--space-9) * 3);
   overflow: hidden;
@@ -348,4 +379,5 @@
 /* Session tab close button: hidden until the tab is hovered or focused (still reachable by keyboard). */
 .chat-tabs__close { opacity: 0; transition: opacity var(--dur-fast) var(--ease-standard); }
 .chat-tabs__item:hover .chat-tabs__close,
+.chat-tabs__item[data-active] .chat-tabs__close,
 .chat-tabs__item:focus-within .chat-tabs__close { opacity: 1; }

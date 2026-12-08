@@ -5,16 +5,14 @@ import {
   cycleStep,
   cycleTab,
   folderName,
-  logEvent,
-  LOG_MAX,
   MAX_TABS,
   noTabs,
   openTab,
   pendingCount,
   patchTab,
+  replaceTab,
   selectTab,
   tallyOf,
-  type SessionEventLog,
   type SessionTabs,
 } from "./sessions";
 
@@ -27,6 +25,16 @@ test("openTab adds, selects and titles a tab with its folder or the resumed titl
   expect(t.active).toBe(t.list[0].id);
   expect(t.list[0].title).toBe("projet");
   expect(openTab(t, "/p/a", entry)!.list[1].title).toBe("Bonjour");
+});
+
+test("replaceTab restarts a tab in place, in another folder", () => {
+  const t = three();
+  const mid = t.list[1].id;
+  const r = replaceTab(selectTab(t, mid), mid, "/p/z", null);
+  expect(r.list.map((x) => x.cwd)).toEqual(["/p/a", "/p/z", "/p/c"]);
+  expect(r.list[1].id).not.toBe(mid); // new id: a new session is mounted
+  expect(r.active).toBe(r.list[1].id);
+  expect(replaceTab(t, 999, "/p/z", null)).toBe(t);
 });
 
 test("openTab refuses a ninth tab", () => {
@@ -100,15 +108,6 @@ test("cycleStep reads Ctrl+Tab and Ctrl+Maj+Tab only", () => {
   expect(cycleStep({ ...k, shiftKey: true })).toBe(-1);
   expect(cycleStep({ ...k, ctrlKey: false })).toBe(0);
   expect(cycleStep({ ...k, altKey: true })).toBe(0);
-});
-
-test("logEvent keeps the last events per key, truncating long lines", () => {
-  const log: SessionEventLog = new Map();
-  for (let i = 0; i < LOG_MAX + 5; i++) logEvent(log, "a", { kind: "user", text: String(i) });
-  logEvent(log, "b", { kind: "user", text: "x".repeat(5000) });
-  expect(log.get("a")).toHaveLength(LOG_MAX);
-  expect(log.get("a")![0]).toContain('"5"');
-  expect(log.get("b")![0].endsWith("…")).toBe(true);
 });
 
 test("folderName", () => {

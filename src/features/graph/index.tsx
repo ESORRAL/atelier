@@ -39,7 +39,7 @@ function CommunityRow({ c, top, selected, onPick }: { c: Community; top: PNode[]
 }
 
 export default function Graph() {
-  const [dir, setDir] = useProjectDir();
+  const { dir } = useProjectDir();
   const [data, setData] = useState<GraphData | null | undefined>(undefined); // undefined = loading
   const [summary, setSummary] = useState<GraphSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -100,7 +100,7 @@ export default function Graph() {
     <section className="graph" aria-label="Graphe">
       <header className="graph__head">
         <h1>Graphe</h1>
-        <FolderPicker dir={dir} setDir={setDir} />
+        <FolderPicker />
         {status && <p className="graph__status" aria-live="polite">{status}</p>}
         <button type="button" className="graph__icon" disabled={!dir || busy} onClick={update} aria-label={busy ? "Mise à jour en cours, 3 minutes au plus" : "Mettre à jour le graphe"} title="Mettre à jour">
           <ArrowClockwise size="var(--icon-sm)" aria-hidden="true" className={busy ? "graph__spin" : undefined} />

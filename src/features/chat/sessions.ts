@@ -1,4 +1,4 @@
-import type { ImageIn, PermissionMode, SessionEntry, SessionEvent, SessionState } from "../../ipc/claude";
+import type { ImageIn, PermissionMode, SessionEntry, SessionState } from "../../ipc/claude";
 import type { TallyState } from "../../ui/Tally";
 
 export const MAX_TABS = 8;
@@ -41,6 +41,13 @@ export function openTab(
   return { list: [...t.list, tab], active: tab.id, next: t.next + 1 };
 }
 
+/** An empty conversation starts again in another folder: a new tab (new session) in the same place. */
+export function replaceTab(t: SessionTabs, id: number, cwd: string, launch: Launch | null): SessionTabs {
+  if (!t.list.some((x) => x.id === id)) return t;
+  const tab: SessionTab = { id: t.next, cwd, resume: null, first: null, launch, key: null, title: folderName(cwd), state: null, pending: 0 };
+  return { list: t.list.map((x) => (x.id === id ? tab : x)), active: t.active === id ? tab.id : t.active, next: t.next + 1 };
+}
+
 /** Removes a tab; if it was shown, its right neighbour (else left, else the welcome screen) is shown. */
 export function closeTab(t: SessionTabs, id: number): SessionTabs {
   const i = t.list.findIndex((x) => x.id === id);
@@ -81,17 +88,3 @@ export function tallyOf(t: Pick<SessionTab, "state" | "pending">): TallyState {
 /** `Ctrl+Tab` → 1, `Ctrl+Maj+Tab` → -1, anything else → 0 (physical key, DESIGN.md §5.6). */
 export const cycleStep = (e: Pick<KeyboardEvent, "code" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey">): 1 | -1 | 0 =>
   e.code === "Tab" && e.ctrlKey && !e.altKey && !e.metaKey ? (e.shiftKey ? -1 : 1) : 0;
-
-/** Raw events kept per session key, newest last (bottom drawer, Agents tab). */
-export type SessionEventLog = Map<string, string[]>;
-export const LOG_MAX = 200;
-const LOG_LINE_MAX = 4000;
-
-export function logEvent(log: SessionEventLog, key: string, e: SessionEvent) {
-  let line = JSON.stringify(e);
-  if (line.length > LOG_LINE_MAX) line = `${line.slice(0, LOG_LINE_MAX)}…`;
-  const lines = log.get(key) ?? [];
-  lines.push(line);
-  if (lines.length > LOG_MAX) lines.shift();
-  log.set(key, lines);
-}

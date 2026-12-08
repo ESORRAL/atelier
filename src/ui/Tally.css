@@ -9,6 +9,7 @@
   border: var(--border-w) solid var(--color-border-subtle);
   border-radius: var(--radius-full);
 }
+.tally--compact { gap: 0; padding: 0; border: 0; }
 
 .tally__lamp {
   width: var(--tally-size);

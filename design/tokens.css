@@ -104,6 +104,8 @@
   --icon-lg: 28px;
   --parallax: 16px;   /* max halo drift behind the welcome mark */
   --send-size: 40px;  /* round send button inside the composer pill */
+  --thumb-size: 56px; /* thumbnail of a picture attached to the next message */
+  --chat-tab-h: 32px; /* conversation tabs above the chat */
   --follow-gap: 48px; /* auto-scroll threshold, mirrors Chat.tsx */
 
   /* Color — dark « Veilleuse » (studio de nuit, lampe de bureau) */
