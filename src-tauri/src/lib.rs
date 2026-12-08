@@ -21,6 +21,19 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
+        // The main webview holds the IPC: it only ever shows the app's own page (a dropped link must not replace it).
+        // An inline plugin, not a dependency: Tauri's only navigation hook for a window built from the config.
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry>::new("main-navigation")
+                .on_navigation(|webview, url| {
+                    let ok = webview.label() != "main" || own_page(url);
+                    if !ok {
+                        eprintln!("[main] navigation refusée vers {}", url.scheme());
+                    }
+                    ok
+                })
+                .build(),
+        )
         .setup(|app| {
             let store = store::Store::open(app.path().app_data_dir()?)?;
             app.manage(claude::Claude::new(store));
@@ -85,5 +98,31 @@ mod tests {
     #[test]
     fn app_version_matches_cargo() {
         assert_eq!(super::app_version(), env!("CARGO_PKG_VERSION"));
+    }
+}
+
+/// The bundled app (`tauri://localhost`) and, in debug builds only, the Vite dev server.
+fn own_page(url: &tauri::Url) -> bool {
+    match url.host_str() {
+        Some("localhost") if url.scheme() == "tauri" => true,
+        Some("tauri.localhost") => true,
+        Some("localhost") => cfg!(debug_assertions) && url.port() == Some(1420),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod navigation_tests {
+    #[test]
+    fn main_webview_stays_on_the_app() {
+        let ok = |u: &str| super::own_page(&u.parse().unwrap());
+        assert!(ok("tauri://localhost/"));
+        assert!(ok("tauri://localhost/index.html"));
+        assert!(ok("http://localhost:1420/"));
+        assert!(!ok("https://example.com/"));
+        assert!(!ok("https://localhost.evil.example/"));
+        assert!(!ok("http://localhost:8080/"));
+        assert!(!ok("file:///etc/passwd"));
+        assert!(!ok("data:text/html,x"));
     }
 }

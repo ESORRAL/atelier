@@ -77,9 +77,9 @@ export default function App() {
   }, []);
   // Projets and Graphe follow the working folder of the conversation on screen (unless the user picked one).
   useEffect(() => followConversation(info.key, info.cwd), [info.key, info.cwd]);
-  // A file dropped outside the composer must not replace the app with that file (the core leaves drops to the page).
+  // A file or link dropped outside the composer must not replace the app with it (the core leaves drops to the page).
   useEffect(() => {
-    const stop = (e: DragEvent) => e.dataTransfer?.types.includes("Files") && e.preventDefault();
+    const stop = (e: DragEvent) => e.dataTransfer?.types.some((t) => t === "Files" || t === "text/uri-list") && e.preventDefault();
     window.addEventListener("dragover", stop);
     window.addEventListener("drop", stop);
     return () => {

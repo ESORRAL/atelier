@@ -237,6 +237,8 @@ export function ChatSession({ id, cwd, resume, firstMessage, launch, active, onS
   // `/` commands the app runs itself (slash.ts); a returned text shows under the field.
   const runCommand = (action: AppAction): string | void | Promise<string | void> => {
     if (runShell(action)) return;
+    // Closing or rewinding under a running turn would cut the work, or mix restored and new files.
+    if (busy && (action === "clear" || action === "rewind")) return "Claude travaille : arrête-le (Échap) avant /clear ou /rewind.";
     if (BOX_ACTIONS.includes(action)) {
       if (!key && action !== "resume" && action !== "help" && action !== "memory") return "La session démarre encore.";
       return setBox(action as BoxAction);

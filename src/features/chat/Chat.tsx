@@ -81,7 +81,8 @@ export default function Chat({ onInfo, onEvent, controlsRef }: ChatProps) {
 
   const open = (dir: string, resume: SessionEntry | null = null, first: string | null = null, launch: Launch | null = null) => {
     const next = openTab(tabs, dir, resume, first, launch);
-    if (!next) return setError(TOO_MANY_TABS);
+    // The message lives on the welcome screen: show it, or the click would seem to do nothing.
+    if (!next) return setTabs((t) => selectTab(t, null)), setError(TOO_MANY_TABS);
     setError(null);
     setTabs(next);
   };
