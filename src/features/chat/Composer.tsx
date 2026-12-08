@@ -4,7 +4,8 @@ import type { ImageIn } from "../../ipc/claude";
 import { clipboardImage, pickFolder } from "../../ipc/desktop";
 import { projectFiles } from "../../ipc/project";
 import { MAX_IMAGES, pickImages, sizeLabel, toAttachment, type Attachment } from "./images";
-import { applyMention, filterCommands, findTrigger } from "./mention";
+import { applyMention, findTrigger } from "./mention";
+import { filterSlash, resolveSlash, type AppAction, type Slash } from "./slash";
 import { Menu } from "./Menu";
 import { folderName } from "./sessions";
 
@@ -14,7 +15,9 @@ type Props = {
   folders: string[]; // recent working folders offered by « + »
   onFolder: (dir: string) => void;
   folderNote?: string; // what choosing another folder does here
-  commands: string[];
+  commands: Slash[]; // merged list (slash.ts)
+  // A command the app runs itself; a returned text is shown under the field.
+  onCommand: (action: AppAction, arg: string) => string | void | Promise<string | void>;
   ready: boolean; // a message may be sent right now (state and project known)
   busy: boolean; // a reply is running: show « Arrêter »
   onSend: (text: string, images: ImageIn[]) => void;
@@ -24,7 +27,7 @@ type Props = {
 };
 
 /** One rounded block (field, « + » folder menu, send/stop) and the text bar under it. `/` and `@` autocompletion, pasted and dropped pictures live here. */
-export function Composer({ id, cwd, folders, onFolder, folderNote, commands, ready, busy, onSend, onInterrupt, inputRef, bar }: Props) {
+export function Composer({ id, cwd, folders, onFolder, folderNote, commands, onCommand, ready, busy, onSend, onInterrupt, inputRef, bar }: Props) {
   const [draft, setDraft] = useState("");
   const [caret, setCaret] = useState(0);
   const [files, setFiles] = useState<string[]>([]);
@@ -51,10 +54,14 @@ export function Composer({ id, cwd, folders, onFolder, folderNote, commands, rea
       clearTimeout(h);
     };
   }, [fileQuery, cwd]);
-  const items = trigger ? (trigger.kind === "command" ? filterCommands(commands, trigger.query) : files) : [];
-  const noCommands = trigger?.kind === "command" && commands.length === 0;
-  const listOpen = !!trigger && dismissed !== draft && (items.length > 0 || noCommands);
+  const slashes = trigger?.kind === "command" ? filterSlash(commands, trigger.query) : [];
+  const items = trigger ? (trigger.kind === "command" ? slashes.map((c) => c.name) : files) : [];
+  const listOpen = !!trigger && dismissed !== draft && items.length > 0;
   const optionId = (i: number) => `mention-${id}-${i}`;
+  // The whole command list scrolls: keep the chosen row in view.
+  useEffect(() => {
+    if (listOpen) document.getElementById(optionId(pick))?.scrollIntoView?.({ block: "nearest" });
+  }, [pick, listOpen]);
 
   const setText = (text: string, at: number) => {
     setDraft(text);
@@ -65,8 +72,12 @@ export function Composer({ id, cwd, folders, onFolder, folderNote, commands, rea
       inputRef.current?.setSelectionRange(at, at);
     });
   };
-  const choose = (value: string) => {
+  // Enter or a click on a command that takes no argument runs it at once; Tab only completes.
+  const choose = (i: number, complete = false) => {
     if (!trigger) return;
+    const value = items[i];
+    const c = trigger.kind === "command" ? slashes[i] : undefined;
+    if (c && !complete && !c.argumentHint && !draft.slice(trigger.end).trim()) return send(`/${value}`);
     const r = applyMention(draft, trigger, value);
     setText(r.text, r.caret);
   };
@@ -96,12 +107,23 @@ export function Composer({ id, cwd, folders, onFolder, folderNote, commands, rea
       (e) => setNote(typeof e === "string" ? e : "Image illisible."),
     );
   };
-  const send = () => {
-    const text = draft.trim();
-    if (!ready || !text) return;
+  const send = (raw = draft) => {
+    const text = raw.trim();
+    if (!text) return;
+    const r = text.startsWith("/") ? resolveSlash(text, commands) : null;
+    if (r && r.run !== "send") {
+      // The app's own commands run even while Claude writes.
+      // No refocus here: the menu or box the command opens takes the focus.
+      setDraft("");
+      setCaret(0);
+      setNote(null);
+      Promise.resolve(onCommand(r.run, r.arg)).then((t) => t && setNote(t), () => {});
+      return;
+    }
+    if (!ready) return;
     setDraft("");
     setCaret(0);
-    onSend(text, images.map(({ mediaType, data }) => ({ mediaType, data })));
+    onSend(r?.text ?? text, images.map(({ mediaType, data }) => ({ mediaType, data })));
     setImages([]);
     setNote(null);
   };
@@ -130,24 +152,27 @@ export function Composer({ id, cwd, folders, onFolder, folderNote, commands, rea
         }}
       >
         {listOpen && (
-          noCommands ? (
-            <p className="mention mention--hint" role="status">Les commandes apparaîtront après le premier message</p>
-          ) : (
-            <ul className="mention" id={`mention-list-${id}`} role="listbox" aria-label={trigger?.kind === "command" ? "Commandes" : "Fichiers du projet"}>
-              {items.map((it, i) => (
-                <li
-                  key={it}
-                  id={optionId(i)}
-                  role="option"
-                  aria-selected={i === pick % items.length}
-                  className="mention__item"
-                  onMouseDown={(e) => { e.preventDefault(); choose(it); }}
-                >
-                  {trigger?.kind === "command" ? "/" : "@"}{it}
-                </li>
-              ))}
-            </ul>
-          )
+          <ul className="mention" id={`mention-list-${id}`} role="listbox" aria-label={trigger?.kind === "command" ? "Commandes" : "Fichiers du projet"}>
+            {items.map((it, i) => (
+              <li
+                key={it}
+                id={optionId(i)}
+                role="option"
+                aria-selected={i === pick % items.length}
+                className={slashes[i] ? "mention__item mention__item--cmd" : "mention__item"}
+                onMouseDown={(e) => { e.preventDefault(); choose(i); }}
+              >
+                {slashes[i] ? (
+                  <>
+                    <span className="mention__name">/{it}{slashes[i].argumentHint && <span className="mention__arg"> {slashes[i].argumentHint}</span>}</span>
+                    {slashes[i].description && <span className="mention__desc">{slashes[i].description}</span>}
+                  </>
+                ) : (
+                  `@${it}`
+                )}
+              </li>
+            ))}
+          </ul>
         )}
         {images.length > 0 && (
           <ul className="composer__images" aria-label="Images jointes">
@@ -204,7 +229,7 @@ export function Composer({ id, cwd, folders, onFolder, folderNote, commands, rea
               const n = items.length;
               if (e.key === "ArrowDown" && n) { e.preventDefault(); setPick((pick + 1) % n); return; }
               if (e.key === "ArrowUp" && n) { e.preventDefault(); setPick((pick - 1 + n) % n); return; }
-              if ((e.key === "Enter" || e.key === "Tab") && n) { e.preventDefault(); choose(items[pick % n]); return; }
+              if ((e.key === "Enter" || e.key === "Tab") && n) { e.preventDefault(); choose(pick % n, e.key === "Tab"); return; }
               if (e.key === "Enter") { e.preventDefault(); return; } // never send while the list is open
               if (e.key === "Escape") { e.preventDefault(); setDismissed(draft); return; }
             }
@@ -234,7 +259,7 @@ export function Composer({ id, cwd, folders, onFolder, folderNote, commands, rea
               <Stop size="var(--icon-sm)" aria-hidden="true" /> Arrêter (Échap)
             </button>
           )}
-          <button type="button" className="composer__send" onClick={send} disabled={!ready || !draft.trim()} aria-label="Envoyer" title="Envoyer (Entrée)">
+          <button type="button" className="composer__send" onClick={() => send()} disabled={!ready || !draft.trim()} aria-label="Envoyer" title="Envoyer (Entrée)">
             <PaperPlaneRight size="var(--icon-md)" weight="fill" aria-hidden="true" />
           </button>
         </div>

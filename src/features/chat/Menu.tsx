@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type RefObject, type ReactNode } from "react";
 import { CaretDown, Check } from "@phosphor-icons/react";
 import { initialIndex, menuKey } from "./menu";
 
@@ -11,6 +11,7 @@ type Props = {
   onSelect: (value: string) => void;
   action?: { label: string; run: () => void }; // extra entry after the items (e.g. « Parcourir… »)
   disabled?: boolean;
+  openRef?: RefObject<(() => void) | null>; // lets a `/` command open the menu
   title?: string;
   icon?: ReactNode; // trigger shown as this icon alone (the composer's « + »); `text` stays in its name
   className?: string; // class of that icon trigger
@@ -18,7 +19,7 @@ type Props = {
 };
 
 /** Plain-text trigger opening a small menu (role="menu"), fully keyboard driven. */
-export function Menu({ label, text, items, value, onSelect, action, disabled, title, icon, className, note }: Props) {
+export function Menu({ label, text, items, value, onSelect, action, disabled, title, icon, className, note, openRef }: Props) {
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
   const root = useRef<HTMLSpanElement>(null);
@@ -32,6 +33,7 @@ export function Menu({ label, text, items, value, onSelect, action, disabled, ti
     setIndex(at ?? initialIndex(items.map((i) => i.value), value));
     setOpen(true);
   };
+  if (openRef) openRef.current = () => void (!disabled && show());
   const close = (refocus: boolean) => {
     setOpen(false);
     if (refocus) trigger.current?.focus();

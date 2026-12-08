@@ -131,8 +131,17 @@ export default function App() {
       const id = (e as CustomEvent<unknown>).detail;
       if (typeof id === "string" && isTabId(id)) goTo(id);
     };
+    // `/status` asks for the right panel of the conversation.
+    const onPanel = () => {
+      goTo("chat");
+      setPanel("open");
+    };
     window.addEventListener("atelier:goto", onGoto);
-    return () => window.removeEventListener("atelier:goto", onGoto);
+    window.addEventListener("atelier:panel", onPanel);
+    return () => {
+      window.removeEventListener("atelier:goto", onGoto);
+      window.removeEventListener("atelier:panel", onPanel);
+    };
   });
 
 

@@ -126,3 +126,23 @@ test("a state event clears the previous error unless it carries one", () => {
   expect(reduce(err, { kind: "state", state: "running" }).error).toBeNull();
   expect(reduce(err, { kind: "state", state: "crashed", error: "x" }).error).toBe("x");
 });
+
+test("commands: init gives names, a richer list is kept, commands_changed replaces it", () => {
+  let s = reduce(initialState, sdk({ type: "system", subtype: "init", model: "m", slash_commands: ["compact"] }));
+  expect(s.commands).toEqual([{ name: "compact", description: "", argumentHint: "" }]);
+  s = reduce(s, { kind: "commands", commands: [{ name: "compact", description: "d", argumentHint: "" }] });
+  s = reduce(s, sdk({ type: "system", subtype: "init", model: "m", slash_commands: ["x"] }));
+  expect(s.commands[0].description).toBe("d");
+  s = reduce(s, sdk({ type: "system", subtype: "commands_changed", commands: [{ name: "y", description: "e", argumentHint: "" }] }));
+  expect(s.commands.map((c) => c.name)).toEqual(["y"]);
+});
+
+test("command output shows as a finished Claude message, once", () => {
+  let s = reduce(initialState, { kind: "user", text: "/cost" });
+  s = reduce(s, sdk({ type: "system", subtype: "local_command_output", content: "\x1b[1mTotal: 0,12 $\x1b[0m" }));
+  s = reduce(s, sdk({ type: "user", message: { role: "user", content: "<local-command-stdout>Total: 0,12 $</local-command-stdout>" } }));
+  expect(s.messages).toHaveLength(2);
+  expect(s.messages[1]).toMatchObject({ role: "assistant", status: "done", blocks: [{ type: "text", text: "Total: 0,12 $" }] });
+  s = reduce(s, sdk({ type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "manual", pre_tokens: 1 } }));
+  expect(s.messages[2]).toMatchObject({ role: "assistant", blocks: [{ type: "text", text: "Conversation compactée." }] });
+});

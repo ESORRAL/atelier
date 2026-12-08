@@ -71,6 +71,14 @@ export const sessionModels = (key: string) => invoke<ModelInfo[]>("session_model
 export const permissionRespond = (key: string, requestId: string, decision: Decision, message: string | null) =>
   invoke<null>("permission_respond", { key, requestId, decision, message });
 export const sessionClose = (key: string) => invoke<null>("session_close", { key });
+/** One `/` command as the CLI lists it (contracts/ipc.md §17, `session_info "commands"`). */
+export type SlashCommand = { name: string; description: string; argumentHint: string; aliases?: string[] };
+export type InfoWhat = "commands" | "mcp" | "context" | "agents" | "turns";
+/** The bridge's raw `data` for that key: callers validate its shape. */
+export const sessionInfo = (key: string, what: InfoWhat) => invoke<unknown>("session_info", { key, what });
+export type RewindResult = { canRewind: boolean; error?: string; filesChanged?: string[] };
+/** Restores the files as of that turn; the conversation is left as it is. */
+export const sessionRewind = (key: string, turnId: string) => invoke<RewindResult>("session_rewind", { key, turnId });
 export const sessionsList = () => invoke<SessionEntry[]>("sessions_list");
 export const sessionHistory = (key: string) => invoke<SessionEvent[]>("session_history", { key });
 export const settingsGet = () => invoke<Settings>("settings_get");
