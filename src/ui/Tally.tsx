@@ -13,13 +13,16 @@ const STATES: Record<TallyState, { label: string; Icon: Icon; color: string }> =
   failed: { label: "Échec", Icon: XCircle, color: "var(--color-state-failed)" },
 };
 
-export function Tally({ state }: { state: TallyState }) {
+export const tallyLabel = (state: TallyState) => STATES[state].label;
+
+/** `compact`: the state icon alone (its shape tells the state apart), the label kept for screen readers. */
+export function Tally({ state, compact = false }: { state: TallyState; compact?: boolean }) {
   const { label, Icon: StateIcon, color } = STATES[state];
   return (
-    <span className="tally" data-state={state} style={{ color }}>
-      <span className="tally__lamp" aria-hidden="true" />
+    <span className={compact ? "tally tally--compact" : "tally"} data-state={state} style={{ color }}>
+      {!compact && <span className="tally__lamp" aria-hidden="true" />}
       <StateIcon className="tally__icon" size="var(--icon-sm)" aria-hidden="true" />
-      <span className="tally__label">{label}</span>
+      <span className={compact ? "sr-only" : "tally__label"}>{label}</span>
     </span>
   );
 }

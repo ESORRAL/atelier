@@ -22,9 +22,10 @@ import { MessageView } from "./MessageView";
 import { matchModel } from "./logic";
 import { Composer } from "./Composer";
 import { Menu } from "./Menu";
+import { ModelMenu } from "./ModelMenu";
 import { initialState, reduce } from "./reduce";
 import { pendingCount, type Launch, type SessionTab } from "./sessions";
-import { BYPASS, EFFORTS, confirmBypass } from "./models";
+import { BYPASS, confirmBypass, knownModels, menuModels, rememberModels } from "./models";
 import type { ChatInfo } from "./Chat";
 
 const STATE_LABEL: Record<string, string> = {
@@ -56,10 +57,13 @@ type Props = {
   onInfo?: (info: ChatInfo) => void;
   onEvent?: (key: string, e: SessionEvent) => void;
   interruptRef: RefObject<(() => void) | null>;
+  recent: string[]; // working folders offered by « + »
+  // Another working folder: the CLI cannot move a running session, so an empty one restarts there, else a new one opens.
+  onMove: (id: number, dir: string, launch: Launch, empty: boolean) => void;
 };
 
 /** One Claude session: its own reducer, channel and permission queue. Stays mounted while hidden. */
-export function ChatSession({ id, cwd, resume, firstMessage, launch, active, onStatus, onStartError, onInfo, onEvent, interruptRef }: Props) {
+export function ChatSession({ id, cwd, resume, firstMessage, launch, active, onStatus, onStartError, onInfo, onEvent, interruptRef, recent, onMove }: Props) {
   const [s, dispatch] = useReducer(reduce, initialState);
   const [key, setKey] = useState<string | null>(null);
   const [models, setModels] = useState<ModelInfo[]>([]);
@@ -138,7 +142,11 @@ export function ChatSession({ id, cwd, resume, firstMessage, launch, active, onS
   // Models are loaded as soon as a key exists.
   useEffect(() => {
     // Retried at each state change: the bridge may not answer while still starting.
-    if (key && !models.length) sessionModels(key).then(setModels, () => {});
+    if (key && !models.length)
+      sessionModels(key).then((list) => {
+        rememberModels(list); // offered before the next session answers
+        setModels(menuModels(list));
+      }, () => {});
   }, [key, s.sessionState, models.length]);
 
   // Auto-follow unless the user scrolled up by more than 48 px; also when the tab is shown again.
@@ -182,6 +190,7 @@ export function ChatSession({ id, cwd, resume, firstMessage, launch, active, onS
     if (active) onInfo?.({ key, cwd, model: s.model, costUsd: costBase + s.costUsd, state: s.sessionState ? STATE_LABEL[s.sessionState] : null, working: s.sessionState === "running" });
   }, [active, onInfo, key, cwd, s.model, s.costUsd, costBase, s.sessionState]);
   const busy = s.sessionState === "running" || s.sessionState === "waiting_permission";
+  const empty = s.messages.length === 0 && !pendingFirst.current && !resume;
 
   const last = s.messages[s.messages.length - 1];
   const runningTool =
@@ -196,45 +205,38 @@ export function ChatSession({ id, cwd, resume, firstMessage, launch, active, onS
           : "";
   // A new state event ends the previous local error too.
   useEffect(() => setLocalError(null), [s.sessionState]);
-  const modelValue = chosenModel ?? matchModel(s.model, models) ?? s.model ?? "";
+  const shownModels = models.length ? models : knownModels(); // the last known list until this session answers
+  const modelValue = chosenModel ?? matchModel(s.model, shownModels) ?? s.model ?? launch?.model ?? "";
   const error = localError ?? s.error;
 
   const bar = (
     <>
       <span className="tmenu__group">
-        {key && (
-          <Menu
-            label="Modèle"
-            text={models.find((m) => m.value === modelValue)?.displayName ?? (modelValue || "Modèle")}
-            items={models.map((m) => ({ value: m.value, label: m.displayName }))}
-            value={modelValue}
-            disabled={!models.length}
-            onSelect={(v) => {
+        <ModelMenu
+          models={shownModels}
+          model={modelValue}
+          effort={effort}
+          disabled={!key}
+          onSelect={(m, e) => {
+            if (!key) return;
+            if (m !== modelValue) {
               const prev = chosenModel;
-              setChosenModel(v);
-              sessionSetModel(key, v).catch((x) => {
+              setChosenModel(m);
+              sessionSetModel(key, m).catch((x) => {
                 setChosenModel(prev);
                 setLocalError(errText(x));
               });
-            }}
-          />
-        )}
-        {key && (
-          <Menu
-            label="Effort de réflexion"
-            text={EFFORTS.find(([v]) => v === effort)?.[1] ?? ""}
-            items={EFFORTS.map(([value, label]) => ({ value, label }))}
-            value={effort}
-            onSelect={(v) => {
+            }
+            if (e !== effort) {
               const prev = effort;
-              setEffort(v);
-              sessionSetEffort(key, v || null).catch((x) => {
+              setEffort(e);
+              sessionSetEffort(key, e || null).catch((x) => {
                 setEffort(prev);
                 setLocalError(errText(x));
               });
-            }}
-          />
-        )}
+            }
+          }}
+        />
         {key && (
           <Menu
             label="Mode de permission"
@@ -281,6 +283,13 @@ export function ChatSession({ id, cwd, resume, firstMessage, launch, active, onS
         <Composer
           id={String(id)}
           cwd={cwd}
+          folders={recent}
+          folderNote={
+            empty
+              ? "La conversation est vide : elle repart dans le dossier choisi."
+              : "Claude ne change pas de dossier en cours de route : le dossier choisi ouvre une nouvelle conversation."
+          }
+          onFolder={(dir) => onMove(id, dir, { model: modelValue || null, effort: effort || null, mode, images: [] }, empty)}
           commands={s.commands}
           ready={!!key && s.sessionState === "idle"}
           busy={busy}

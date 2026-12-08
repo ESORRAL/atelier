@@ -11,6 +11,8 @@ test("matchModel matches value or resolvedModel", () => {
   expect(matchModel("haiku", models)).toBe("haiku");
   expect(matchModel("claude-unknown", models)).toBeNull();
   expect(matchModel(null, models)).toBeNull();
+  expect(matchModel("claude-haiku-4-5", models)).toBe("haiku"); // family alias
+
 });
 
 test("canSend only when idle with text", () => {

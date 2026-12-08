@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Plus, X } from "@phosphor-icons/react";
 import { sessionsList, settingsGet, type PermissionMode, type SessionEntry, type SessionEvent } from "../../ipc/claude";
 import { pickFolder } from "../../ipc/desktop";
-import { Tally } from "../../ui/Tally";
+import { Tally, tallyLabel } from "../../ui/Tally";
 import { ChatSession, MODES } from "./ChatSession";
-import { BYPASS, EFFORTS, START_MODELS, confirmBypass } from "./models";
+import { BYPASS, confirmBypass, knownModels } from "./models";
 import { Composer } from "./Composer";
 import { Menu } from "./Menu";
+import { ModelMenu } from "./ModelMenu";
 import { Logo } from "../../ui/Logo";
 import {
   closeTab,
@@ -16,14 +17,13 @@ import {
   noTabs,
   openTab,
   patchTab,
+  replaceTab,
   selectTab,
   tallyOf,
   TOO_MANY_TABS,
   type Launch,
 } from "./sessions";
 import "./chat.css";
-
-export type { SessionEventLog } from "./sessions";
 
 /** What the app shell shows about the displayed session (right panel). */
 export type ChatInfo = { key: string | null; cwd: string; model: string | null; costUsd: number; state: string | null; working: boolean };
@@ -81,6 +81,11 @@ export default function Chat({ onInfo, onEvent, controlsRef }: ChatProps) {
     setTabs(next);
   };
   const close = (id: number) => setTabs((t) => closeTab(t, id));
+  const moveTo = (id: number, dir: string, launch: Launch, empty: boolean) => {
+    if (empty) setTabs((t) => replaceTab(t, id, dir, launch));
+    else open(dir, null, null, launch);
+  };
+  const models = useMemo(() => knownModels(), [welcome]); // re-read each time the welcome screen shows
   const onStatus = useCallback((id: number, patch: Parameters<typeof patchTab>[2]) => setTabs((t) => patchTab(t, id, patch)), []);
   const onStartError = useCallback((id: number, message: string) => {
     // Back to the welcome screen (the folder stays selected) only if the failing tab is on screen.
@@ -127,10 +132,11 @@ export default function Chat({ onInfo, onEvent, controlsRef }: ChatProps) {
                     if (e.button === 1) close(t.id); // middle click closes, like browser tabs
                   }}
                   aria-current={t.id === tabs.active ? "page" : undefined}
+                  aria-label={`${t.title}, ${tallyLabel(tallyOf(t))}`}
                   title={t.cwd}
                   onClick={() => setTabs((x) => selectTab(x, t.id))}
                 >
-                  <Tally state={tallyOf(t)} />
+                  <Tally state={tallyOf(t)} compact />
                   <span className="chat-tabs__title">{t.title}</span>
                 </button>
                 <button type="button" className="chat-tabs__close" aria-label={`Fermer la session ${t.title}`} title="Fermer la session" onClick={() => close(t.id)}>
@@ -158,6 +164,8 @@ export default function Chat({ onInfo, onEvent, controlsRef }: ChatProps) {
           <Composer
             id="welcome"
             cwd={cwd}
+            folders={recent}
+            onFolder={setCwd}
             commands={[]}
             ready={!!cwd}
             busy={false}
@@ -175,19 +183,14 @@ export default function Chat({ onInfo, onEvent, controlsRef }: ChatProps) {
                   onSelect={setCwd}
                   action={{ label: "Parcourir…", run: () => pickFolder().then((d) => d && setCwd(d), () => {}) }}
                 />
-                <Menu
-                  label="Modèle"
-                  text={START_MODELS.find(([v]) => v === model)?.[1] ?? model}
-                  items={START_MODELS.map(([value, label]) => ({ value, label }))}
-                  value={model}
-                  onSelect={setModel}
-                />
-                <Menu
-                  label="Effort de réflexion"
-                  text={EFFORTS.find(([v]) => v === effort)?.[1] ?? ""}
-                  items={EFFORTS.map(([value, label]) => ({ value, label }))}
-                  value={effort}
-                  onSelect={setEffort}
+                <ModelMenu
+                  models={models}
+                  model={model}
+                  effort={effort}
+                  onSelect={(m, e) => {
+                    setModel(m);
+                    setEffort(e);
+                  }}
                 />
                 <Menu
                   label="Mode de permission"
@@ -232,6 +235,8 @@ export default function Chat({ onInfo, onEvent, controlsRef }: ChatProps) {
           onInfo={onInfo}
           onEvent={onEvent}
           interruptRef={interruptRef}
+          recent={recent}
+          onMove={moveTo}
         />
       ))}
     </section>

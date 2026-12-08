@@ -40,7 +40,7 @@ function Heading({ s, n }: { s: Status; n: number }) {
 }
 
 export default function Projects() {
-  const [dir, setDir] = useProjectDir();
+  const { dir } = useProjectDir();
   const [info, setInfo] = useState<ProjectInfo | null>(null);
   const [error, setError] = useState(false);
 
@@ -72,7 +72,7 @@ export default function Projects() {
             </p>
           )}
         </div>
-        <FolderPicker dir={dir} setDir={setDir} />
+        <FolderPicker />
       </header>
       {state === "none" && <EmptyState icon={FolderSimple} title="Aucun dossier" text="Choisis un dossier de projet." />}
       {error && <p role="alert">Impossible de lire ce dossier.</p>}

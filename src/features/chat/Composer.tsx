@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Image as ImageIcon, Plus, Stop, PaperPlaneRight, X } from "@phosphor-icons/react";
+import { Plus, Stop, PaperPlaneRight, X } from "@phosphor-icons/react";
 import type { ImageIn } from "../../ipc/claude";
-import { clipboardImage } from "../../ipc/desktop";
+import { clipboardImage, pickFolder } from "../../ipc/desktop";
 import { projectFiles } from "../../ipc/project";
 import { MAX_IMAGES, pickImages, sizeLabel, toAttachment, type Attachment } from "./images";
 import { applyMention, filterCommands, findTrigger } from "./mention";
-import { insertAt } from "./menu";
+import { Menu } from "./Menu";
+import { folderName } from "./sessions";
 
 type Props = {
   id: string; // unique per composer (ids of the autocomplete list)
   cwd: string;
+  folders: string[]; // recent working folders offered by « + »
+  onFolder: (dir: string) => void;
+  folderNote?: string; // what choosing another folder does here
   commands: string[];
   ready: boolean; // a message may be sent right now (state and project known)
   busy: boolean; // a reply is running: show « Arrêter »
@@ -19,8 +23,8 @@ type Props = {
   bar: ReactNode; // plain-text menus under the block
 };
 
-/** One rounded block (field, « + », send/stop) and the text bar under it. `/` and `@` autocompletion lives here. */
-export function Composer({ id, cwd, commands, ready, busy, onSend, onInterrupt, inputRef, bar }: Props) {
+/** One rounded block (field, « + » folder menu, send/stop) and the text bar under it. `/` and `@` autocompletion, pasted and dropped pictures live here. */
+export function Composer({ id, cwd, folders, onFolder, folderNote, commands, ready, busy, onSend, onInterrupt, inputRef, bar }: Props) {
   const [draft, setDraft] = useState("");
   const [caret, setCaret] = useState(0);
   const [files, setFiles] = useState<string[]>([]);
@@ -28,6 +32,7 @@ export function Composer({ id, cwd, commands, ready, busy, onSend, onInterrupt, 
   const [dismissed, setDismissed] = useState<string | null>(null); // draft text for which Échap closed the list
   const [images, setImages] = useState<Attachment[]>([]); // pictures pasted for the next message
   const [note, setNote] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   const lastId = useRef(0);
   const lastPaste = useRef(0); // time of the last native clipboard read: one Ctrl+V fires a keydown and a paste event
   const readId = useRef(0); // a newer paste cancels the answer of an older native read
@@ -103,7 +108,27 @@ export function Composer({ id, cwd, commands, ready, busy, onSend, onInterrupt, 
 
   return (
     <div className="composer-wrap">
-      <div className="composer">
+      <div
+        className="composer"
+        data-drag={dragging || undefined}
+        // Pictures dropped from the file manager (the core leaves drag and drop to the page, contracts/ipc.md §17).
+        onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes("Files")) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+          setDragging(true);
+        }}
+        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDragging(false)}
+        onDrop={(e) => {
+          if (!e.dataTransfer.types.includes("Files")) return;
+          e.preventDefault();
+          setDragging(false);
+          const files = [...e.dataTransfer.files];
+          if (!files.some((f) => f.type.startsWith("image/"))) return setNote("Seules les images peuvent être déposées ici.");
+          attach(files);
+          inputRef.current?.focus();
+        }}
+      >
         {listOpen && (
           noCommands ? (
             <p className="mention mention--hint" role="status">Les commandes apparaîtront après le premier message</p>
@@ -127,11 +152,17 @@ export function Composer({ id, cwd, commands, ready, busy, onSend, onInterrupt, 
         {images.length > 0 && (
           <ul className="composer__images" aria-label="Images jointes">
             {images.map((a, i) => (
-              <li key={a.id} className="composer__image">
-                <ImageIcon size="var(--icon-sm)" aria-hidden="true" />
-                <span>Image {i + 1}</span>
-                <span className="composer__image-size">{sizeLabel(a.bytes)}</span>
-                <button type="button" aria-label={`Retirer l'image ${i + 1}`} onClick={() => setImages((cur) => cur.filter((x) => x.id !== a.id))}>
+              <li key={a.id} className="composer__image" title={`${a.name || `Image ${i + 1}`}, ${sizeLabel(a.bytes)}`}>
+                {/* Our own bytes as a data: URL (CSP img-src data:), never a remote address. */}
+                <img src={`data:${a.mediaType};base64,${a.data}`} alt={`Image ${i + 1}, ${sizeLabel(a.bytes)}`} />
+                <button
+                  type="button"
+                  aria-label={`Retirer l'image ${i + 1}`}
+                  onClick={() => {
+                    setImages((cur) => cur.filter((x) => x.id !== a.id));
+                    inputRef.current?.focus();
+                  }}
+                >
                   <X size="var(--icon-sm)" aria-hidden="true" />
                 </button>
               </li>
@@ -185,20 +216,18 @@ export function Composer({ id, cwd, commands, ready, busy, onSend, onInterrupt, 
           }}
         />
         <div className="composer__row">
-          <button
-            type="button"
+          <Menu
+            label="Dossier de travail"
+            text={cwd ? folderName(cwd) : "aucun"}
+            title={cwd ? `Dossier de travail : ${cwd}` : "Choisir le dossier de travail"}
+            icon={<Plus size="var(--icon-md)" aria-hidden="true" />}
             className="composer__plus"
-            aria-label="Joindre un fichier du projet"
-            title="Joindre un fichier (@)"
-            disabled={!cwd}
-            onClick={() => {
-              const r = insertAt(draft, inputRef.current?.selectionStart ?? draft.length);
-              setDismissed(null);
-              setText(r.text, r.caret);
-            }}
-          >
-            <Plus size="var(--icon-md)" aria-hidden="true" />
-          </button>
+            note={folderNote}
+            items={[...new Set([cwd, ...folders].filter(Boolean))].map((d) => ({ value: d, label: folderName(d), title: d }))}
+            value={cwd}
+            onSelect={(d) => d !== cwd && onFolder(d)}
+            action={{ label: "Parcourir…", run: () => pickFolder().then((d) => d && d !== cwd && onFolder(d), () => {}) }}
+          />
           <span className="composer__spacer" />
           {busy && (
             <button type="button" className="btn btn--ghost" onClick={onInterrupt}>

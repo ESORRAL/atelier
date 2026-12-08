@@ -47,8 +47,8 @@ menu modèle ouvert avec son sous-menu, menu « + », image jointe, onglet Proje
 Les commandes « / » (TASK-054). Aucune dépendance.
 
 ## Rapport (rempli par l'agent, 150 mots max)
-- Fait :
-- Fichiers touchés :
-- Vérification (sortie résumée) :
-- Raccourcis pris (`shortcut:`) :
-- À remonter à l'architecte :
+- Fait : images déposées + miniatures `data:` ; Focus, Journal (tiroir, Ctrl+², F12) et bouton Ctrl+K retirés ; Projets/Graphe en Auto/Manuel (`projects/context.ts`, testé) ; « + » = menu dossier (conversation vide relancée, sinon nouvelle) ; `ModelMenu` modèle + effort (sous-menu, délai 300 ms, liste mémorisée) ; barre d'onglets redessinée (rayon 6 px, une icône d'état).
+- Fichiers touchés : `src/App.tsx`, `src/shell/*`, `src/ui/Tally.*`, `src/features/{chat,projects,graph}/*`, `src/features/focus/` supprimé, `design/tokens.css` (`--thumb-size`, `--chat-tab-h`).
+- Vérification (sortie résumée) : lint OK, 23 fichiers / 120 tests OK, build OK ; captures Firefox headless (geckodriver, IPC simulé).
+- Raccourcis pris (`shortcut:`) : aucun.
+- À remonter à l'architecte : la palette n'a plus d'accès souris (Ctrl+K/P seulement) ; `DESIGN.md §5.4` (Focus) et la mention du journal sont obsolètes ; sans effort choisi, le bouton affiche le modèle seul.

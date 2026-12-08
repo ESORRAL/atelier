@@ -3,7 +3,7 @@ import { InstagramLogo, MusicNotes, YoutubeLogo } from "@phosphor-icons/react";
 import { TABS, type TabId } from "./tabs";
 import type { PauseSite } from "../ipc/desktop";
 
-export function Rail({ active, onSelect, hidden = [], musicOpen = false, onMusic, pauseOpen = null, onPause, mediaHidden = false }: { active: TabId | null; onSelect: (id: TabId) => void; hidden?: TabId[]; musicOpen?: boolean; onMusic: () => void; pauseOpen?: PauseSite | null; onPause: (site: PauseSite) => void; mediaHidden?: boolean }) {
+export function Rail({ active, onSelect, hidden = [], musicOpen = false, onMusic, pauseOpen = null, onPause }: { active: TabId | null; onSelect: (id: TabId) => void; hidden?: TabId[]; musicOpen?: boolean; onMusic: () => void; pauseOpen?: PauseSite | null; onPause: (site: PauseSite) => void }) {
   // Up/Down move focus between rail items (roving tabindex).
   const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     const d = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
@@ -20,7 +20,7 @@ export function Rail({ active, onSelect, hidden = [], musicOpen = false, onMusic
         const on = t.id === active;
         return (
           <Fragment key={t.id}>
-          {t.id === "settings" && !mediaHidden && (
+          {t.id === "settings" && (
             <button
               id="rail-music"
               type="button"
@@ -34,7 +34,7 @@ export function Rail({ active, onSelect, hidden = [], musicOpen = false, onMusic
               <MusicNotes size="var(--icon-md)" weight={musicOpen ? "fill" : "regular"} aria-hidden="true" />
             </button>
           )}
-          {t.id === "settings" && !mediaHidden && (
+          {t.id === "settings" && (
             <button
               type="button"
               className={`rail__item${pauseOpen === "shorts" ? " rail__item--active" : ""}`}
@@ -47,7 +47,7 @@ export function Rail({ active, onSelect, hidden = [], musicOpen = false, onMusic
               <YoutubeLogo size="var(--icon-md)" weight={pauseOpen === "shorts" ? "fill" : "regular"} aria-hidden="true" />
             </button>
           )}
-          {t.id === "settings" && !mediaHidden && (
+          {t.id === "settings" && (
             <button
               type="button"
               className={`rail__item${pauseOpen === "instagram" ? " rail__item--active" : ""}`}

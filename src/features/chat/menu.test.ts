@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialIndex, insertAt, menuKey } from "./menu";
+import { initialIndex, menuKey } from "./menu";
 
 describe("menuKey", () => {
   it("wraps arrows and jumps with Home/End", () => {
@@ -16,15 +16,10 @@ describe("menuKey", () => {
     expect(menuKey("ArrowDown", 0, 0)).toBeNull();
   });
 });
-describe("initialIndex / insertAt", () => {
+describe("initialIndex", () => {
   it("falls back to the first item", () => {
     expect(initialIndex(["a", "b"], "b")).toBe(1);
     expect(initialIndex(["a", "b"], "z")).toBe(0);
     expect(initialIndex(["a"], null)).toBe(0);
-  });
-  it("adds a space only when glued to a word", () => {
-    expect(insertAt("", 0)).toEqual({ text: "@", caret: 1 });
-    expect(insertAt("lis ", 4)).toEqual({ text: "lis @", caret: 5 });
-    expect(insertAt("lis", 3)).toEqual({ text: "lis @", caret: 5 });
   });
 });

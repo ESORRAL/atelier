@@ -1,8 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowSquareOut, Crosshair, MagnifyingGlass, SidebarSimple, Terminal } from "@phosphor-icons/react";
+import { ArrowSquareOut, SidebarSimple } from "@phosphor-icons/react";
 import type { SessionEvent } from "./ipc/claude";
-import type { ChatControls, ChatInfo, SessionEventLog } from "./features/chat/Chat";
-import { logEvent } from "./features/chat/sessions";
+import type { ChatControls, ChatInfo } from "./features/chat/Chat";
+import { followConversation } from "./features/projects/context";
 import { applyAgentEvent, type AgentStore } from "./features/agents/reduce";
 import { getTheme, setTheme } from "./ui/theme";
 import { BeamsBackground } from "@/components/ui/beams-background";
@@ -15,8 +15,6 @@ import { isTabId, TABS, type TabId } from "./shell/tabs";
 import { shortcutAction } from "./shell/shortcuts";
 import { pauseOpenBrowser, pausePanelToggle, type PauseSite } from "./ipc/desktop";
 import type { Command } from "./shell/palette";
-import { FocusTimer } from "./features/focus/FocusTimer";
-import { useFocus } from "./features/focus/useFocus";
 import "./shell/shell.css";
 
 const Chat = lazy(() => import("./features/chat/Chat"));
@@ -52,44 +50,43 @@ export default function App() {
   const [demo, setDemo] = useState(false);
   const [tab, setTab] = usePersisted<TabId>("atelier.tab", "chat", isTabId);
   const [panel, setPanel] = usePersisted("atelier.panel", window.innerWidth >= 1280 ? "open" : "closed", isOpenClosed);
-  const [drawer, setDrawer] = usePersisted("atelier.drawer", "closed", isOpenClosed);
   const [palette, setPalette] = useState(false);
   const [music, setMusic] = useState(false);
   const [pause, setPause] = useState<PauseSite | null>(null); // open native panel (contracts/ipc.md §15 ter)
   const [notice, setNotice] = useState<string | null>(null);
   const [info, setInfo] = useState<ChatInfo>(EMPTY_INFO);
   const controls = useRef<ChatControls | null>(null);
-  const focus = useFocus();
-  const inFocus = focus.state.active;
   const hidden: TabId[] = [];
-  const musicShown = music && !inFocus; // Focus hides the panel like the media tabs
 
-  // Raw events per session key: kept in a ref (tokens arrive fast), rendered at most once per frame while open.
-  const events = useRef<SessionEventLog>(new Map());
-  const agents = useRef<AgentStore>(new Map()); // sub-agent cards: kept apart so the 200-line log never drops a card
+  // Sub-agent cards, fed by every raw event (tokens arrive fast): rendered at most once per frame while Agents is shown.
+  const agents = useRef<AgentStore>(new Map());
   const [, bump] = useState(0);
-  const drawerOpen = useRef(false);
-  drawerOpen.current = drawer === "open" || tab === "agents"; // the live Agents tab also needs re-renders
+  const agentsShown = useRef(false);
+  agentsShown.current = tab === "agents";
   const frame = useRef(0);
   const schedule = () => {
-    if (!drawerOpen.current || frame.current) return;
+    if (!agentsShown.current || frame.current) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = 0;
       bump((n) => n + 1);
     });
   };
-  // shortcut: logs of closed sessions are kept (200 lines each) until the app quits, fine for a few dozen sessions a day.
   const onEvent = useCallback((key: string, e: SessionEvent) => {
-    logEvent(events.current, key, e);
     if (e.kind === "sdk") applyAgentEvent(agents.current, key, e.message as Record<string, unknown>);
     schedule();
   }, []);
-  const shownEvents = (info.key && events.current.get(info.key)) || [];
-
-  const logEnd = useRef<HTMLDivElement>(null);
+  // Projets and Graphe follow the working folder of the conversation on screen (unless the user picked one).
+  useEffect(() => followConversation(info.key, info.cwd), [info.key, info.cwd]);
+  // A file dropped outside the composer must not replace the app with that file (the core leaves drops to the page).
   useEffect(() => {
-    if (drawer === "open") logEnd.current?.scrollIntoView?.({ block: "end" });
-  });
+    const stop = (e: DragEvent) => e.dataTransfer?.types.includes("Files") && e.preventDefault();
+    window.addEventListener("dragover", stop);
+    window.addEventListener("drop", stop);
+    return () => {
+      window.removeEventListener("dragover", stop);
+      window.removeEventListener("drop", stop);
+    };
+  }, []);
 
   const toggleTheme = () => {
     const light = getTheme() === "system" ? window.matchMedia("(prefers-color-scheme: light)").matches : getTheme() === "light";
@@ -124,13 +121,6 @@ export default function App() {
     closePause();
     setMusic(true);
   };
-  const toggleDrawer = () => setDrawer(flip);
-  const toggleFocus = () => {
-    if (!inFocus) {
-      closePause(); // Focus hides media
-      focus.enter();
-    } else if (window.confirm("Quitter le Focus avant la fin ?")) focus.leave();
-  };
   const goTo = (id: TabId) => {
     if (hidden.includes(id)) return;
     setDemo(false);
@@ -150,13 +140,11 @@ export default function App() {
     ...TABS.filter((t) => !hidden.includes(t.id)).map((t) => ({ id: `tab-${t.id}`, label: t.label, group: "Onglets", shortcut: `Ctrl+${TABS.indexOf(t) + 1}`, run: () => goTo(t.id) })),
     { id: "new", label: "Nouvelle session", group: "Actions", run: () => { goTo("chat"); controls.current?.newSession(); } },
     { id: "interrupt", label: "Interrompre", group: "Actions", run: () => controls.current?.interrupt() },
-    { id: "focus", label: inFocus ? "Quitter le mode Focus" : "Activer le mode Focus", group: "Actions", shortcut: "Ctrl+Maj+F", run: toggleFocus },
-    ...(inFocus ? [] : (["shorts", "instagram"] as const).map((s) => ({ id: s, label: `${pause === s ? "Fermer" : "Ouvrir"} ${PAUSE_NAMES[s]}`, group: "Actions", run: () => togglePause(s) }))),
-    ...(inFocus || !pause ? [] : [{ id: "pause-browser", label: `Ouvrir ${PAUSE_NAMES[pause]} dans le navigateur`, group: "Actions", run: openPauseInBrowser }]),
-    ...(inFocus ? [] : [{ id: "music", label: musicShown ? "Fermer le panneau Musique" : "Ouvrir le panneau Musique", group: "Actions", run: () => (musicShown ? closeMusic() : openMusic()) }]),
+    ...(["shorts", "instagram"] as const).map((s) => ({ id: s, label: `${pause === s ? "Fermer" : "Ouvrir"} ${PAUSE_NAMES[s]}`, group: "Actions", run: () => togglePause(s) })),
+    ...(!pause ? [] : [{ id: "pause-browser", label: `Ouvrir ${PAUSE_NAMES[pause]} dans le navigateur`, group: "Actions", run: openPauseInBrowser }]),
+    { id: "music", label: music ? "Fermer le panneau Musique" : "Ouvrir le panneau Musique", group: "Actions", run: () => (music ? closeMusic() : openMusic()) },
     { id: "theme", label: "Basculer le thème", group: "Actions", run: toggleTheme },
     { id: "panel", label: "Replier ou ouvrir le panneau droit", group: "Actions", run: togglePanel },
-    { id: "drawer", label: "Replier ou ouvrir le journal", group: "Actions", shortcut: "Ctrl+²", run: toggleDrawer },
   ];
 
   // Always-fresh handler for the single window listener.
@@ -171,8 +159,6 @@ export default function App() {
     if (!a) return;
     e.preventDefault();
     if (a.kind === "palette") setPalette((p) => !p);
-    else if (a.kind === "drawer") toggleDrawer();
-    else if (a.kind === "focus") toggleFocus();
     else if (TABS[a.index]) goTo(TABS[a.index].id);
   };
   useEffect(() => {
@@ -185,7 +171,7 @@ export default function App() {
   const View = hidden.includes(tab) ? undefined : TABS.find((t) => t.id === tab)?.view;
 
   return (
-    <div className={`shell${showPanel ? " shell--panel" : ""}${pause ? " shell--push-pause" : musicShown ? " shell--push-music" : ""}`}>
+    <div className={`shell${showPanel ? " shell--panel" : ""}${pause ? " shell--push-pause" : music ? " shell--push-music" : ""}`}>
       <header className="topbar shell__topbar">
         <span className="topbar__brand">
           <Logo size="var(--icon-lg)" working={info.working} />
@@ -193,12 +179,6 @@ export default function App() {
         </span>
         <div className="topbar__slot" />
         <MiniPlayer />
-        {inFocus && (
-          <FocusTimer state={focus.state} now={focus.now} notice={focus.notice} onDismiss={focus.dismiss} onDurations={focus.setDurations} />
-        )}
-        <button type="button" className="btn btn--ghost" aria-pressed={inFocus} onClick={toggleFocus} title="Mode Focus (Ctrl+Maj+F)">
-          <Crosshair size="var(--icon-sm)" aria-hidden="true" /> Focus
-        </button>
         {import.meta.env.DEV && (
           <button type="button" className="btn btn--ghost" onClick={() => setDemo(!demo)}>
             {demo ? "Retour au chat" : "Démo des composants"}
@@ -209,19 +189,13 @@ export default function App() {
             <ArrowSquareOut size="var(--icon-sm)" aria-hidden="true" /> Navigateur
           </button>
         )}
-        <button type="button" className="btn btn--ghost" onClick={() => setPalette(true)} title="Palette de commandes (Ctrl+K)">
-          <MagnifyingGlass size="var(--icon-sm)" aria-hidden="true" /> Ctrl+K
-        </button>
         {tab === "chat" && !demo && (
           <button type="button" className="btn btn--ghost" aria-pressed={panel === "open"} onClick={togglePanel} title="Panneau droit">
             <SidebarSimple size="var(--icon-sm)" aria-hidden="true" /> Panneau
           </button>
         )}
-        <button type="button" className="btn btn--ghost" aria-pressed={drawer === "open"} onClick={toggleDrawer} title="Journal (Ctrl+², F12)">
-          <Terminal size="var(--icon-sm)" aria-hidden="true" /> Journal
-        </button>
       </header>
-      <Rail active={demo ? null : tab} onSelect={goTo} hidden={hidden} musicOpen={musicShown} mediaHidden={inFocus} onMusic={() => (musicShown ? closeMusic() : openMusic())} pauseOpen={pause} onPause={togglePause} />
+      <Rail active={demo ? null : tab} onSelect={goTo} hidden={hidden} musicOpen={music} onMusic={() => (music ? closeMusic() : openMusic())} pauseOpen={pause} onPause={togglePause} />
       <div className="shell__center">
         {notice && (
           <p className="shell__notice" role="alert">
@@ -257,19 +231,6 @@ export default function App() {
             View && <Suspense fallback={null}><View /></Suspense>
           )}
         </main>
-        {drawer === "open" && (
-          <section className="drawer" aria-label="Journal des événements">
-            <h2 className="drawer__title">Journal des événements</h2>
-            <div className="drawer__log" role="log" aria-live="off" tabIndex={0}>
-              {shownEvents.length === 0 ? (
-                <p className="drawer__empty">Aucun événement pour cette session.</p>
-              ) : (
-                shownEvents.map((l, i) => <div key={i} className="drawer__line">{l}</div>)
-              )}
-              <div ref={logEnd} />
-            </div>
-          </section>
-        )}
       </div>
       {showPanel && (
         <aside className="shell__panel" aria-label="Session">
@@ -286,7 +247,7 @@ export default function App() {
           )}
         </aside>
       )}
-      <MusicPanel open={musicShown} onClose={closeMusic} />
+      <MusicPanel open={music} onClose={closeMusic} />
       {palette && <Palette commands={commands} onClose={() => setPalette(false)} />}
     </div>
   );

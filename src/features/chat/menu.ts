@@ -19,10 +19,3 @@ export function menuKey(key: string, index: number, n: number): MenuMove {
 
 /** Index to focus when the menu opens: the current value, else the first item. */
 export const initialIndex = (values: string[], current: string | null) => Math.max(0, values.indexOf(current ?? ""));
-
-/** Inserts "@" at the caret (a space first when glued to a word) to open the file list. */
-export function insertAt(text: string, caret: number): { text: string; caret: number } {
-  const glued = caret > 0 && !/\s/.test(text[caret - 1]);
-  const ins = glued ? " @" : "@";
-  return { text: text.slice(0, caret) + ins + text.slice(caret), caret: caret + ins.length };
-}
