@@ -1,6 +1,7 @@
-//! Native desktop helpers: folder picker, Apple Music web launcher, clipboard pictures.
+//! Native desktop helpers: folder picker, Apple Music web launcher, clipboard pictures, memory files.
 pub mod clipboard;
 use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use tauri_plugin_dialog::DialogExt;
 
@@ -53,7 +54,28 @@ pub fn music_open(target: String, query: Option<String>) -> Result<(), String> {
     open_detached(&music_url(&target, query.as_deref())?)
 }
 
-/// Opens a URL the caller has already validated with `xdg-open`.
+/// The `CLAUDE.md` of `scope`, resolved. The UI never supplies a file path.
+fn memory_path(scope: &str, home: &Path, cwd: &str) -> Result<PathBuf, String> {
+    let file = match scope {
+        "user" => home.join(".claude/CLAUDE.md"),
+        "project" => Path::new(&crate::claude::validate_cwd(cwd)?).join("CLAUDE.md"),
+        _ => return Err("Mémoire inconnue.".into()),
+    };
+    // A repository can ship CLAUDE.md as a link to anything: only a Markdown file is opened.
+    file.canonicalize()
+        .ok()
+        .filter(|p| p.is_file() && p.extension().is_some_and(|e| e == "md"))
+        .ok_or_else(|| format!("Fichier mémoire introuvable : {}", file.display()))
+}
+
+#[tauri::command]
+pub fn memory_open(scope: String, cwd: String) -> Result<(), String> {
+    let home = std::env::var_os("HOME").ok_or("Dossier personnel inconnu ($HOME)")?;
+    let path = memory_path(&scope, Path::new(&home), &cwd)?;
+    open_detached(path.to_str().ok_or("Chemin illisible.")?)
+}
+
+/// Opens a URL or path the caller has already validated with `xdg-open`.
 pub fn open_detached(url: &str) -> Result<(), String> {
     // Exception to "every process goes through supervisor": xdg-open returns at once and the
     // launched browser must outlive Atelier, so it gets its own process group and is not tracked.
@@ -75,6 +97,27 @@ pub fn open_detached(url: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_files_are_built_by_the_core_and_must_be_markdown() {
+        let base = std::env::temp_dir().join(format!("atelier-mem-{}", std::process::id()));
+        let project = base.join("p");
+        std::fs::create_dir_all(base.join(".claude")).unwrap();
+        std::fs::create_dir_all(&project).unwrap();
+        let cwd = project.to_str().unwrap();
+        let get = |scope| memory_path(scope, &base, cwd);
+        assert!(get("user").unwrap_err().contains("introuvable"));
+        std::fs::write(base.join(".claude/CLAUDE.md"), "").unwrap();
+        assert!(get("user").unwrap().ends_with(".claude/CLAUDE.md"));
+        std::fs::write(project.join("run.sh"), "").unwrap();
+        std::os::unix::fs::symlink("run.sh", project.join("CLAUDE.md")).unwrap();
+        assert!(get("project").is_err());
+        std::fs::remove_file(project.join("CLAUDE.md")).unwrap();
+        std::fs::write(project.join("CLAUDE.md"), "").unwrap();
+        assert!(get("project").unwrap().ends_with("p/CLAUDE.md"));
+        assert!(get("/etc/passwd").is_err());
+        std::fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn fixed_targets() {

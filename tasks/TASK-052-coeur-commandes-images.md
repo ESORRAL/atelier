@@ -34,8 +34,12 @@ Plus un essai réel du pont (sans envoyer de message) : `info` `commands`, `mcp`
 Pas d'interface (TASK-053/054).
 
 ## Rapport (rempli par l'agent, 150 mots max)
-- Fait :
-- Fichiers touchés :
-- Vérification (sortie résumée) :
-- Raccourcis pris (`shortcut:`) :
+- Fait : pont `info`/`rewind`, `uuid` par tour, checkpointing ; commandes `session_info`, `session_rewind`, `memory_open` ; `dragDropEnabled: false`, CSP `img-src data:`.
+- Fichiers touchés : `bridge/main.mjs`, `main.test.mjs`, `src-tauri/src/{claude,desktop}`, `lib.rs`, `tauri.conf.json`, `tests/claude.rs`.
+- Vérification : node 31/31, fmt, clippy, cargo test verts ; essai réel `commands` (77), `mcp` (1), `context` OK.
+- Raccourcis pris (`shortcut:`) : aucun.
 - À remonter à l'architecte :
+  1. `mcp` transmet à l'UI le champ `config` (en-têtes/env, secrets possibles) : le filtrer au contrat ?
+  2. Échec d'`info` : champ `error` dans la réponse `info`, pas de message `error` séparé.
+  3. `memory_open` refuse un lien vers un fichier non `.md`.
+  4. `rewind` réel non essayé (aucun message envoyé). Après reprise, `turns` est vide.

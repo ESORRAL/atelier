@@ -94,6 +94,16 @@ pub async fn session_models(claude: State<'_, Claude>, key: String) -> Res<Value
 }
 
 #[tauri::command]
+pub async fn session_info(claude: State<'_, Claude>, key: String, what: String) -> Res<Value> {
+    claude.info(&key, what).await
+}
+
+#[tauri::command]
+pub async fn session_rewind(claude: State<'_, Claude>, key: String, turn_id: String) -> Res<Value> {
+    claude.rewind(&key, turn_id).await
+}
+
+#[tauri::command]
 pub async fn permission_respond(
     claude: State<'_, Claude>,
     key: String,
