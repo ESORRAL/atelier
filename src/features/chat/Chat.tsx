@@ -9,6 +9,8 @@ import { Composer } from "./Composer";
 import { Menu } from "./Menu";
 import { ModelMenu } from "./ModelMenu";
 import { Logo } from "../../ui/Logo";
+import { knownCommands, mergeCommands, type AppAction } from "./slash";
+import { BOX_ACTIONS, NEEDS_SESSION, runShell, SlashBox, type BoxAction } from "./SlashBox";
 import {
   closeTab,
   cycleStep,
@@ -51,6 +53,9 @@ export default function Chat({ onInfo, onEvent, controlsRef }: ChatProps) {
   const root = useRef<HTMLElement>(null);
   const interruptRef = useRef<(() => void) | null>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const [box, setBox] = useState<BoxAction | null>(null);
+  const openModel = useRef<(() => void) | null>(null);
+  const openMode = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     settingsGet().then((st) => {
@@ -86,6 +91,14 @@ export default function Chat({ onInfo, onEvent, controlsRef }: ChatProps) {
     else open(dir, null, null, launch);
   };
   const models = useMemo(() => knownModels(), [welcome]); // re-read each time the welcome screen shows
+  const commands = useMemo(() => mergeCommands(knownCommands()), [welcome]); // the last list a session gave
+  const runCommand = (action: AppAction): string | void => {
+    if (runShell(action)) return;
+    if (NEEDS_SESSION.includes(action)) return "Commence d'abord une conversation.";
+    if (BOX_ACTIONS.includes(action)) return setBox(action as BoxAction);
+    if (action === "model") return openModel.current?.();
+    if (action === "permissions") return openMode.current?.();
+  };
   const onStatus = useCallback((id: number, patch: Parameters<typeof patchTab>[2]) => setTabs((t) => patchTab(t, id, patch)), []);
   const onStartError = useCallback((id: number, message: string) => {
     // Back to the welcome screen (the folder stays selected) only if the failing tab is on screen.
@@ -166,7 +179,8 @@ export default function Chat({ onInfo, onEvent, controlsRef }: ChatProps) {
             cwd={cwd}
             folders={recent}
             onFolder={setCwd}
-            commands={[]}
+            commands={commands}
+            onCommand={runCommand}
             ready={!!cwd}
             busy={false}
             onSend={(text, images) => open(cwd, null, text, { model: model || null, effort: effort || null, mode, images })}
@@ -184,6 +198,7 @@ export default function Chat({ onInfo, onEvent, controlsRef }: ChatProps) {
                   action={{ label: "Parcourir…", run: () => pickFolder().then((d) => d && setCwd(d), () => {}) }}
                 />
                 <ModelMenu
+                  openRef={openModel}
                   models={models}
                   model={model}
                   effort={effort}
@@ -193,6 +208,7 @@ export default function Chat({ onInfo, onEvent, controlsRef }: ChatProps) {
                   }}
                 />
                 <Menu
+                  openRef={openMode}
                   label="Mode de permission"
                   text={MODES.find(([v]) => v === mode)?.[1] ?? ""}
                   items={MODES.map(([value, label]) => ({ value, label }))}
@@ -203,6 +219,19 @@ export default function Chat({ onInfo, onEvent, controlsRef }: ChatProps) {
             }
           />
           {error && <p className="chat__error" role="alert">{error}</p>}
+          {welcome && box && (
+            <SlashBox
+              action={box}
+              sessionKey={null}
+              cwd={cwd}
+              commands={commands}
+              onResume={(e) => open(e.cwd, e)}
+              onClose={() => {
+                setBox(null);
+                composerInput.current?.focus();
+              }}
+            />
+          )}
           <h2 className="welcome__h2">Sessions récentes</h2>
           {sessions.length === 0 ? (
             <p className="welcome__empty">Aucune session pour l'instant. Ta première conversation apparaîtra ici.</p>
@@ -237,6 +266,7 @@ export default function Chat({ onInfo, onEvent, controlsRef }: ChatProps) {
           interruptRef={interruptRef}
           recent={recent}
           onMove={moveTo}
+          onResume={(e) => open(e.cwd, e)}
         />
       ))}
     </section>

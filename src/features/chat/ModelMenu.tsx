@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { CaretDown, CaretRight, Check } from "@phosphor-icons/react";
 import type { ModelInfo } from "../../ipc/claude";
 import { initialIndex, menuKey } from "./menu";
@@ -10,13 +10,14 @@ type Props = {
   effort: string; // "" = the model's own
   onSelect: (model: string, effort: string) => void;
   disabled?: boolean;
+  openRef?: RefObject<(() => void) | null>; // lets a `/` command open the menu
 };
 
 // Moving to another row waits this long, so the pointer can cross rows on its way to the open side menu.
 const SWITCH_DELAY_MS = 300;
 
 /** One menu for model and effort: a row per model, its effort levels in a side menu (hover or →). */
-export function ModelMenu({ models, model, effort, onSelect, disabled }: Props) {
+export function ModelMenu({ models, model, effort, onSelect, disabled, openRef }: Props) {
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
   const [sub, setSub] = useState<number | null>(null); // row whose side menu is open
@@ -42,6 +43,7 @@ export function ModelMenu({ models, model, effort, onSelect, disabled }: Props) 
     setSubIndex(null);
     setOpen(true);
   };
+  if (openRef) openRef.current = () => void (!disabled && show());
   useEffect(() => {
     if (!open) return;
     if (subIndex !== null) levels.current[subIndex]?.focus();

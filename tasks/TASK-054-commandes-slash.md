@@ -43,8 +43,8 @@ npm ci && npm run lint && npm test && npm run build
 Plus des captures avec IPC simulé (menu `/` filtré, une boîte `/context`, le sélecteur `/resume`), hors du dépôt.
 
 ## Rapport (rempli par l'agent, 150 mots max)
-- Fait :
-- Fichiers touchés :
-- Vérification (sortie résumée) :
-- Raccourcis pris (`shortcut:`) :
-- À remonter à l'architecte :
+- Fait : menu `/` complet (`session_info "commands"`, cache `localStorage`, commandes de l'app), nom + argument + description, filtrage nom/alias/description, ↑ ↓ Entrée (exécute si sans argument) Tab Échap. Commandes de l'app exécutées localement (boîtes `<dialog>` : resume, help, context, mcp, memory, rewind « fichiers seulement »). `/review` → `/code-review` si absent. Sorties CLI (`local_command_output`, `<local-command-stdout>`, compactage) affichées.
+- Fichiers touchés : `src/features/chat/{slash.ts,slash.test.ts,SlashBox.tsx,Composer.tsx,ChatSession.tsx,Chat.tsx,Menu.tsx,ModelMenu.tsx,reduce.ts,reduce.test.ts,mention.ts,mention.test.ts,chat.css}`, `src/ipc/{claude,desktop}.ts`, `src/App.tsx` (événement `atelier:panel`).
+- Vérification (sortie résumée) : lint OK, 131 tests OK, build OK ; trois captures avec IPC simulé.
+- Raccourcis pris (`shortcut:`) : aucun.
+- À remonter à l'architecte : liste des commandes masquées à confirmer sur un vrai CLI ; boîte fermée tant qu'une permission est en attente.

@@ -1,4 +1,4 @@
-/** Pure helpers for the `/command` and `@file` autocompletion of the composer. */
+/** Pure helpers for the `/command` and `@file` autocompletion of the composer (the command table is slash.ts). */
 export type Trigger = { kind: "command" | "file"; query: string; start: number; end: number };
 
 /** The `/` or `@` word under the caret, or null. `/` only counts at the very start of the message. */
@@ -15,13 +15,4 @@ export function findTrigger(text: string, caret: number): Trigger | null {
 export function applyMention(text: string, t: Trigger, value: string): { text: string; caret: number } {
   const ins = `${t.kind === "command" ? "/" : "@"}${value} `;
   return { text: text.slice(0, t.start) + ins + text.slice(t.end), caret: t.start + ins.length };
-}
-
-/** Slash commands matching the query (prefix first, then substring), at most `limit`. */
-export function filterCommands(commands: string[], query: string, limit = 8): string[] {
-  const q = query.toLowerCase();
-  const names = commands.map((c) => c.replace(/^\//, ""));
-  const starts = names.filter((c) => c.toLowerCase().startsWith(q));
-  const rest = names.filter((c) => !c.toLowerCase().startsWith(q) && c.toLowerCase().includes(q));
-  return [...starts, ...rest].slice(0, limit);
 }

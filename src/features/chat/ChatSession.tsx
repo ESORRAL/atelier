@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useReducer, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type RefObject } from "react";
 import {
   permissionRespond,
   sessionClose,
   sessionHistory,
+  sessionInfo,
   sessionInterrupt,
   sessionModels,
   sessionSend,
@@ -27,6 +28,8 @@ import { initialState, reduce } from "./reduce";
 import { pendingCount, type Launch, type SessionTab } from "./sessions";
 import { BYPASS, confirmBypass, knownModels, menuModels, rememberModels } from "./models";
 import type { ChatInfo } from "./Chat";
+import { asCommands, knownCommands, mergeCommands, rememberCommands, toMarkdown, type AppAction } from "./slash";
+import { BOX_ACTIONS, runShell, SlashBox, type BoxAction } from "./SlashBox";
 
 const STATE_LABEL: Record<string, string> = {
   starting: "Démarrage…",
@@ -60,10 +63,11 @@ type Props = {
   recent: string[]; // working folders offered by « + »
   // Another working folder: the CLI cannot move a running session, so an empty one restarts there, else a new one opens.
   onMove: (id: number, dir: string, launch: Launch, empty: boolean) => void;
+  onResume: (e: SessionEntry) => void; // `/resume`
 };
 
 /** One Claude session: its own reducer, channel and permission queue. Stays mounted while hidden. */
-export function ChatSession({ id, cwd, resume, firstMessage, launch, active, onStatus, onStartError, onInfo, onEvent, interruptRef, recent, onMove }: Props) {
+export function ChatSession({ id, cwd, resume, firstMessage, launch, active, onStatus, onStartError, onInfo, onEvent, interruptRef, recent, onMove, onResume }: Props) {
   const [s, dispatch] = useReducer(reduce, initialState);
   const [key, setKey] = useState<string | null>(null);
   const [models, setModels] = useState<ModelInfo[]>([]);
@@ -81,6 +85,10 @@ export function ChatSession({ id, cwd, resume, firstMessage, launch, active, onS
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const follow = useRef(true);
+  const [box, setBox] = useState<BoxAction | null>(null);
+  const openModel = useRef<(() => void) | null>(null);
+  const openMode = useRef<(() => void) | null>(null);
+  const askedCommands = useRef(false);
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
 
@@ -149,6 +157,23 @@ export function ChatSession({ id, cwd, resume, firstMessage, launch, active, onS
       }, () => {});
   }, [key, s.sessionState, models.length]);
 
+  // The full `/` list (descriptions, skills, personal commands) once the session is ready; retried after a failure.
+  useEffect(() => {
+    if (!key || s.sessionState !== "idle" || askedCommands.current) return;
+    askedCommands.current = true;
+    sessionInfo(key, "commands").then(
+      (d) => {
+        const list = asCommands(d);
+        if (list.length) dispatch({ kind: "commands", commands: list });
+      },
+      () => (askedCommands.current = false),
+    );
+  }, [key, s.sessionState]);
+  useEffect(() => {
+    if (s.commands.some((c) => c.description)) rememberCommands(s.commands); // offered on the welcome screen
+  }, [s.commands]);
+  const commands = useMemo(() => mergeCommands(s.commands.length ? s.commands : knownCommands()), [s.commands]);
+
   // Auto-follow unless the user scrolled up by more than 48 px; also when the tab is shown again.
   useEffect(() => {
     const el = log.current;
@@ -209,10 +234,30 @@ export function ChatSession({ id, cwd, resume, firstMessage, launch, active, onS
   const modelValue = chosenModel ?? matchModel(s.model, shownModels) ?? s.model ?? launch?.model ?? "";
   const error = localError ?? s.error;
 
+  // `/` commands the app runs itself (slash.ts); a returned text shows under the field.
+  const runCommand = (action: AppAction): string | void | Promise<string | void> => {
+    if (runShell(action)) return;
+    if (BOX_ACTIONS.includes(action)) {
+      if (!key && action !== "resume" && action !== "help" && action !== "memory") return "La session démarre encore.";
+      return setBox(action as BoxAction);
+    }
+    if (action === "model") return openModel.current?.();
+    if (action === "permissions") return key ? openMode.current?.() : "La session démarre encore.";
+    if (action === "clear") return onMove(id, cwd, { model: modelValue || null, effort: effort || null, mode, images: [] }, true);
+    if (action === "export") {
+      if (!s.messages.length) return "La conversation est vide.";
+      return navigator.clipboard.writeText(toMarkdown(s.messages)).then(
+        () => "Conversation copiée en Markdown.",
+        () => "Impossible d'écrire dans le presse-papiers.",
+      );
+    }
+  };
+
   const bar = (
     <>
       <span className="tmenu__group">
         <ModelMenu
+          openRef={openModel}
           models={shownModels}
           model={modelValue}
           effort={effort}
@@ -239,6 +284,7 @@ export function ChatSession({ id, cwd, resume, firstMessage, launch, active, onS
         />
         {key && (
           <Menu
+            openRef={openMode}
             label="Mode de permission"
             text={MODES.find(([v]) => v === mode)?.[1] ?? ""}
             items={MODES.map(([value, label]) => ({ value, label }))}
@@ -290,7 +336,8 @@ export function ChatSession({ id, cwd, resume, firstMessage, launch, active, onS
               : "Claude ne change pas de dossier en cours de route : le dossier choisi ouvre une nouvelle conversation."
           }
           onFolder={(dir) => onMove(id, dir, { model: modelValue || null, effort: effort || null, mode, images: [] }, empty)}
-          commands={s.commands}
+          commands={commands}
+          onCommand={runCommand}
           ready={!!key && s.sessionState === "idle"}
           busy={busy}
           onSend={sendText}
@@ -301,6 +348,20 @@ export function ChatSession({ id, cwd, resume, firstMessage, launch, active, onS
       </div>
 
       {error && <p className="chat__error" role="alert">{error}</p>}
+      {/* Closed while a permission is asked: the native modal would sit above the permission dialog. */}
+      {active && box && !hasPermission && (
+        <SlashBox
+          action={box}
+          sessionKey={key}
+          cwd={cwd}
+          commands={commands}
+          onResume={onResume}
+          onClose={() => {
+            setBox(null);
+            input.current?.focus();
+          }}
+        />
+      )}
       <div className="sr-only" role="status">{announce}</div>
       {/* A hidden session keeps its queue; the dialog appears when its tab is shown (no focus theft). */}
       {active && (

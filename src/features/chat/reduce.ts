@@ -1,4 +1,5 @@
-import type { SessionEvent, SessionState } from "../../ipc/claude";
+import type { SessionEvent, SessionState, SlashCommand } from "../../ipc/claude";
+import { asCommands } from "./slash";
 
 export type ToolStatus = "running" | "done" | "failed" | "denied";
 export type Block =
@@ -22,7 +23,7 @@ export type ChatState = {
   messages: ChatMessage[];
   sessionState: SessionState | null;
   model: string | null;
-  commands: string[]; // slash commands from system/init
+  commands: SlashCommand[]; // from session_info "commands" or commands_changed; names only from system/init
   claudeSessionId: string | null;
   costUsd: number;
   permissions: PermissionRequest[];
@@ -30,7 +31,7 @@ export type ChatState = {
   nextId: number;
 };
 
-export type ChatAction = SessionEvent | { kind: "reset" } | { kind: "zero_cost" } | { kind: "permission_done"; requestId: string };
+export type ChatAction = SessionEvent | { kind: "commands"; commands: SlashCommand[] } | { kind: "reset" } | { kind: "zero_cost" } | { kind: "permission_done"; requestId: string };
 
 export const initialState: ChatState = {
   messages: [],
@@ -63,13 +64,33 @@ function withCurrent(s: ChatState, edit: (m: Extract<ChatMessage, { role: "assis
   return { ...s, nextId: s.nextId + 1, messages: [...s.messages, edit(fresh as Extract<ChatMessage, { role: "assistant" }>)] };
 }
 
+/** CLI output of a command (`/cost`, `/compact`…): a finished Claude message, or one more block of the open one. */
+function say(s: ChatState, raw: string): ChatState {
+  const text = raw.replace(/\x1b\[[0-9;]*m/g, "").trim(); // the CLI may color it for a terminal
+  if (!text) return s;
+  const last = s.messages[s.messages.length - 1];
+  if (last?.role === "assistant") {
+    const b = last.blocks[last.blocks.length - 1];
+    if (b?.type === "text" && b.text === text) return s; // the same output as a system and as a user message
+    if (last.status === "running") return withCurrent(s, (a) => ({ ...a, blocks: [...a.blocks, { type: "text", text }] }));
+  }
+  const done: ChatMessage = { id: `a${s.nextId}`, role: "assistant", blocks: [{ type: "text", text }], live: null, status: "done" };
+  return { ...s, nextId: s.nextId + 1, messages: [...s.messages, done] };
+}
+
 function reduceSdk(s: ChatState, m: Obj): ChatState {
   if (m.session_id && !s.claudeSessionId) s = { ...s, claudeSessionId: m.session_id };
   switch (m.type) {
     case "system":
-      return m.subtype === "init" && typeof m.model === "string"
-        ? { ...s, model: m.model, commands: Array.isArray(m.slash_commands) ? m.slash_commands.filter((c: unknown) => typeof c === "string") : s.commands }
-        : s;
+      if (m.subtype === "init" && typeof m.model === "string") {
+        // Names only: a richer list already received is kept.
+        const names = Array.isArray(m.slash_commands) ? asCommands(m.slash_commands.map((name: unknown) => ({ name }))) : [];
+        return { ...s, model: m.model, commands: s.commands.length || !names.length ? s.commands : names };
+      }
+      if (m.subtype === "commands_changed") return { ...s, commands: asCommands(m.commands) };
+      if (m.subtype === "local_command_output" && typeof m.content === "string") return say(s, m.content);
+      if (m.subtype === "compact_boundary") return say(s, "Conversation compactée.");
+      return s;
     case "stream_event": {
       if (m.parent_tool_use_id) return s; // shortcut: sub-agent output is not shown in the chat
       const e: Obj = m.event ?? {};
@@ -102,6 +123,9 @@ function reduceSdk(s: ChatState, m: Obj): ChatState {
     }
     case "user": {
       const content: Obj[] = Array.isArray(m.message?.content) ? m.message.content : [];
+      const raw = typeof m.message?.content === "string" ? m.message.content : content.map((c) => (c?.type === "text" ? c.text : "")).join("\n");
+      const out = /<local-command-(stdout|stderr)>([\s\S]*?)<\/local-command-\1>/.exec(raw);
+      if (out) return say(s, out[2]);
       const results = content.filter((c) => c.type === "tool_result");
       if (!results.length) return s;
       const meta: Obj[] = Array.isArray(m.tool_result_meta) ? m.tool_result_meta : [];
@@ -152,6 +176,8 @@ export function reduce(s: ChatState, a: ChatAction): ChatState {
   switch (a.kind) {
     case "reset":
       return initialState;
+    case "commands":
+      return { ...s, commands: a.commands };
     case "zero_cost": // after replaying a past session: its total is already in the index base
       return { ...s, costUsd: 0 };
     case "user":

@@ -18,3 +18,6 @@ export const pausePanelToggle = (site: PauseSite, open: boolean) =>
 
 /** Opens the site at a fixed address in the system browser (contracts/ipc.md §15 ter). */
 export const pauseOpenBrowser = (site: PauseSite) => invoke<null>("pause_open_browser", { site });
+
+/** Opens ~/.claude/CLAUDE.md ("user") or <cwd>/CLAUDE.md ("project") in the system editor (contracts/ipc.md §17). */
+export const memoryOpen = (scope: "user" | "project", cwd: string) => invoke<null>("memory_open", { scope, cwd });
