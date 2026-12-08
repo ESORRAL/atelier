@@ -119,6 +119,8 @@ qui sortirait des dossiers, `~/.ssh`, `~/.gnupg`, `~/.aws`, `.credentials.json`,
 | `rewind` | `requestId`, `turnId` | `info` `{ requestId, what: "rewind", data: RewindResult }` |
 
 - `commands` = `query.supportedCommands()` ; `mcp` = `mcpServerStatus()` ; `context` = `getContextUsage()` ;
+  Pour `mcp`, le pont ne transmet que `name`, `status`, `scope`, `serverInfo`, `error` (200 caractères) et les noms
+  d'outils : jamais `config` (secrets). Un échec d'`info` est signalé dans la réponse (`data: null`, `error`).
   `agents` = `supportedAgents()` ; `turns` = les tours envoyés par ce pont, `{ turnId, text }[]` (120 caractères au plus).
 - Le pont donne un `uuid` à chaque message utilisateur qu'il envoie (`turnId`) et démarre avec
   `enableFileCheckpointing: true`. `rewind` appelle `rewindFiles(turnId)` : **il restaure les fichiers**, pas la
