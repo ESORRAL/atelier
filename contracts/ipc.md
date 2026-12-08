@@ -1,5 +1,6 @@
 # Contrat — IPC de l'app (UI ↔ cœur Rust) et interfaces internes du cœur
 
+Version 2.8 (phase 5). 2.8 : `session_info`, `session_rewind`, `memory_open` (§17) ; glisser-déposer et miniatures d'images.
 Version 2.7 (phase 5). 2.7 : mode `auto` ; `session_send` accepte des images ; `bypassPermissions` (« Aucune confirmation », opt-in) ; `effort` (`session_start`, `session_set_effort`) ; `clipboard_image` (§8).
 Version 2.6 (phase 5). 2.6 : deux panneaux intégrés, YouTube Shorts et Instagram (§15 ter).
 Version 2.5 (phase 5). 2.5 : le panneau §15 affiche YouTube Shorts ; Instagram garde la fenêtre §13 ; `instagramMode` retiré.
@@ -401,3 +402,14 @@ WebKitGTK lit les Reels d'Instagram à ~10 images/s, les Shorts de YouTube de fa
   externes vers le navigateur (limités à 1 / 2 s), comme la fenêtre.
 - Repli si le panneau ne s'installe pas : Shorts → navigateur (`"browser"`), Instagram → fenêtre §13 (`"window"`).
 - Chaque panneau fermé se décharge après 2 min.
+
+## 17. Informations de session, retour arrière, mémoire (v2.8)
+
+| Commande | Arguments | Retour |
+|---|---|---|
+| `session_info` | `key`, `what: "commands" \| "mcp" \| "context" \| "agents" \| "turns"` | `unknown` (le `data` du pont ; erreur française après 20 s) |
+| `session_rewind` | `key`, `turnId` | `{ canRewind: boolean, error?: string, filesChanged?: string[] }` |
+| `memory_open` | `scope: "user" \| "project"`, `cwd: string` | `null` : ouvre `~/.claude/CLAUDE.md` ou `<cwd>/CLAUDE.md` avec `xdg-open` ; erreur française si absent. Chemin construit par le cœur seul |
+
+Fenêtre `main` : `dragDropEnabled: false` (le glisser-déposer HTML5 reçoit les fichiers). CSP :
+`default-src 'self'; img-src 'self' data:` (miniatures des images jointes, rien d'autre).
