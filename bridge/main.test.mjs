@@ -32,7 +32,7 @@ function setup() {
       applyFlagSettings: async (s) => { fake.calls.push(['applyFlagSettings', s]); },
       supportedModels: async () => [{ value: 'haiku' }],
       supportedCommands: async () => [{ name: 'compact' }],
-      mcpServerStatus: async () => { throw new Error('boom'); },
+      mcpServerStatus: async () => { if (!fake.mcp) throw new Error('boom'); return fake.mcp; },
       getContextUsage: async () => ({ totalTokens: 1 }),
       supportedAgents: async () => [],
       rewindFiles: async (id) => { fake.calls.push(['rewindFiles', id]); return { canRewind: true, filesChanged: ['/w/a'] }; },
@@ -356,4 +356,21 @@ test('turns carry a uuid, are listed truncated, and only they can be rewound to'
   assert.equal(t.fake.calls.some((c) => c[0] === 'rewindFiles'), false);
   await t.send({ type: 'rewind', requestId: 'i3', turnId: value.uuid });
   assert.deepEqual(t.last('info'), { type: 'info', requestId: 'i3', what: 'rewind', data: { canRewind: true, filesChanged: ['/w/a'] } });
+});
+
+test('mcp info is an allowlist: no config, env, headers or unknown field leaves the bridge', async () => {
+  const t = setup();
+  t.start();
+  const config = { type: 'http', url: 'https://x/?k=SECRET', env: { TOKEN: 'SECRET' }, headers: { Authorization: 'SECRET' } };
+  t.fake.mcp = [{
+    name: 'a', status: 'failed', scope: 'user', config, source: 'SECRET', error: 'e'.repeat(300),
+    serverInfo: { name: 's', version: '1', extra: 'SECRET' },
+    tools: [{ name: 'read', description: 'SECRET', annotations: {} }],
+  }, { name: 'b', status: 'pending', config }];
+  await t.send({ type: 'info', requestId: 'm', what: 'mcp' });
+  assert.doesNotMatch(JSON.stringify(t.out), /SECRET/);
+  assert.deepEqual(JSON.parse(JSON.stringify(t.last('info').data)), [
+    { name: 'a', status: 'failed', scope: 'user', serverInfo: { name: 's', version: '1' }, error: 'e'.repeat(200), tools: ['read'] },
+    { name: 'b', status: 'pending' },
+  ]);
 });

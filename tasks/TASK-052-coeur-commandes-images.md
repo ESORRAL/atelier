@@ -39,7 +39,7 @@ Pas d'interface (TASK-053/054).
 - Vérification : node 31/31, fmt, clippy, cargo test verts ; essai réel `commands` (77), `mcp` (1), `context` OK.
 - Raccourcis pris (`shortcut:`) : aucun.
 - À remonter à l'architecte :
-  1. `mcp` transmet à l'UI le champ `config` (en-têtes/env, secrets possibles) : le filtrer au contrat ?
+  1. `mcp` filtré par liste blanche dans le pont : `config` et ses secrets n'en sortent plus.
   2. Échec d'`info` : champ `error` dans la réponse `info`, pas de message `error` séparé.
   3. `memory_open` refuse un lien vers un fichier non `.md`.
   4. `rewind` réel non essayé (aucun message envoyé). Après reprise, `turns` est vide.

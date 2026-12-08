@@ -17,6 +17,16 @@ const TURN_CHARS = 120;
 // `info.what` -> SDK call; `turns` is answered from the bridge's own list.
 const INFO = { commands: 'supportedCommands', mcp: 'mcpServerStatus', context: 'getContextUsage', agents: 'supportedAgents' };
 
+// MCP statuses carry `config` (env, headers: secrets). Allowlist only, never spread the SDK object.
+const publicMcp = (servers) => servers.map(({ name, status, scope, serverInfo, error, tools }) => ({
+  name,
+  status,
+  scope,
+  ...(serverInfo && { serverInfo: { name: serverInfo.name, version: serverInfo.version } }),
+  ...(typeof error === 'string' && { error: error.slice(0, 200) }),
+  ...(Array.isArray(tools) && { tools: tools.map((t) => t.name) }),
+}));
+
 // Async-iterable prompt for streaming-input mode.
 function inputStream() {
   const queue = [];
@@ -178,7 +188,8 @@ export function createBridge({ query, sdkVersion, send, log = () => {}, exit }) 
       if (m.what !== 'turns' && !Object.hasOwn(INFO, m.what)) return error(`invalid info: ${m.what}`);
       const reply = (data, extra) => send({ type: 'info', requestId: m.requestId, what: m.what, data, ...extra });
       try {
-        reply(m.what === 'turns' ? turns : await session.q[INFO[m.what]]());
+        const data = m.what === 'turns' ? turns : await session.q[INFO[m.what]]();
+        reply(m.what === 'mcp' ? publicMcp(data) : data);
       } catch (e) {
         reply(null, { error: `${m.what} failed: ${e?.message ?? e}` });
       }
